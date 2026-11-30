@@ -69,7 +69,20 @@ filled in, and the owner saves it. It is separate from planned payments.
 to an existing suggestion with the same amount (within 30 minutes); it never
 creates suggestions. Gmail notifications show only the start of an email, so
 BCA's details may not reach it; reading full emails would need the Gmail API.
-Turning the switch off or reading no apps hides everything. Code:
+Turning the switch off or reading no apps hides everything.
+
+Suggestions never copy the notification into the description; it stays
+empty. The merchant comes from bank-specific places first (Jago "membayar
+... ke X" and the email "Ke X <account>", BCA "Payment to", blu "bluAccount X
+Order ID"), then a generic "ke/dari/at" search that skips boilerplate such as
+Jago's footer "Dari nabung, ...". Title and category are guessed without AI
+(`BankNotifGuess`): first what the owner saved before for the same merchant
+and time of day, then past titles that name the merchant ("Makan Malam - Pak
+Di" for "SOTO PAK DI SAWOJAJAR"), then a strong habit on the same account
+around the same time of day, else the tidied merchant name with no category. Meal prefixes follow the time: Sarapan
+before 10:30, Makan Siang before 16:00, Makan Malam after. The owner decided
+on 2026-11-30 not to add AI for now; the guess is learned on device, never
+from a file in this public repository. Code:
 `temp/legacy-code/.../banknotif/` (parser, store, listener service), Home in
 `feature/home/.../BankNotifUi.kt` and `BankNotifsScreen.kt`.
 

@@ -21,7 +21,7 @@ class BankNotifParserTest {
 
     @Test
     fun bcaSpent() {
-        BankNotifParser.parse("You spent IDR 12,500.00 at Groceries.") shouldBe
+        BankNotifParser.parse("You spent IDR 9,500.00 at Groceries.") shouldBe
             BankNotifParser.Parsed(12_500.0, income = false, party = "Groceries")
     }
 
@@ -29,6 +29,44 @@ class BankNotifParserTest {
     fun incomingTransfer() {
         BankNotifParser.parse("Kamu menerima Rp50.000 dari BUDI SANTOSO.") shouldBe
             BankNotifParser.Parsed(50_000.0, income = true, party = "BUDI SANTOSO")
+    }
+
+    @Test
+    fun jagoPaymentKeepsFullMerchant() {
+        BankNotifParser.parse(
+            "Kamu telah membayar Rp 15.000 ke SOTO PAK DI SAWOJAJAR, MLG. Butuh bantuan? Silakan Tanya Jago di 1500 746."
+        )?.party shouldBe "SOTO PAK DI SAWOJAJAR, MLG"
+    }
+
+    @Test
+    fun jagoEmailIgnoresFooter() {
+        BankNotifParser.parse(
+            "Kamu telah membayar ke SOTO PAK DI SAWOJAJAR, MLG\uD83D\uDCB8\nRingkasan transaksi Dari 100200300400 " +
+                "Ke SOTO PAK DI SAWOJAJAR, MLG 9360000000000000001 Jumlah Rp 15.000 " +
+                "Dari nabung, transaksi, hingga investasi, lakukan dengan caramu sendiri."
+        )?.party shouldBe "SOTO PAK DI SAWOJAJAR, MLG"
+    }
+
+    @Test
+    fun footerAloneIsNoMerchant() {
+        BankNotifParser.parse(
+            "Jumlah Rp 15.000. Dari nabung, transaksi, hingga investasi, lakukan dengan caramu sendiri."
+        )?.party shouldBe null
+    }
+
+    @Test
+    fun bcaEmailPaymentTo() {
+        BankNotifParser.parse(
+            "| Transaction Type | : | QRIS Payment |\n| Payment to | : | IDM INDOMARET D |\n" +
+                "| Merchant Location | : | KOTA CONTOH |\n| Total Payment | : | IDR 9,500.00 |"
+        )?.party shouldBe "IDM INDOMARET D"
+    }
+
+    @Test
+    fun bluEmail() {
+        BankNotifParser.parse(
+            "Total Bayar Rp25.000,00 Budi bluAccount Kedai Kopi Contoh Order ID 111222333-444555666"
+        )?.party shouldBe "Kedai Kopi Contoh"
     }
 
     @Test
