@@ -57,6 +57,22 @@ them through the Google Drive connector. Code:
 `temp/legacy-code/.../driveexport/DriveExport.kt`, Home strip in
 `feature/home/.../DriveStrip.kt`.
 
+## Bank notifications
+
+Settings has a "Bank notifications" section: a switch, a Home display
+choice (Strip, the default, or Card) and the apps to read, each linked to one
+Rivy account. Rivy reads notifications from those apps only, and only ones
+that contain an amount (`Rp`/`IDR`). Each becomes a suggestion, never a
+transaction on its own: Add opens the normal add-transaction screen already
+filled in, and the owner saves it. It is separate from planned payments.
+"Fill in from Gmail" reads Gmail notifications only to add a merchant name
+to an existing suggestion with the same amount (within 30 minutes); it never
+creates suggestions. Gmail notifications show only the start of an email, so
+BCA's details may not reach it; reading full emails would need the Gmail API.
+Turning the switch off or reading no apps hides everything. Code:
+`temp/legacy-code/.../banknotif/` (parser, store, listener service), Home in
+`feature/home/.../BankNotifUi.kt` and `BankNotifsScreen.kt`.
+
 ## Building
 
 CI (`.github/workflows/apk.yml`) builds on every push to `main`, `develop` or

@@ -20,7 +20,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.ivy.legacy.banknotif.BankNotifStyle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -123,6 +129,7 @@ fun BoxWithConstraintsScope.SettingsScreen() {
         rivyUi = uiState.rivyUi,
         driveState = uiState.driveState,
         onRivyUiEvent = viewModel::onEvent,
+        bankNotifVm = screenScopedViewModel(),
         onAddRecentDriveFile = {
             viewModel.onEvent(SettingsEvent.AddRecentDriveFile)
         },
@@ -213,6 +220,7 @@ private fun BoxWithConstraintsScope.UI(
     rivyUi: RivyUiState? = null,
     driveState: DriveExportState? = null,
     onRivyUiEvent: (SettingsEvent) -> Unit = {},
+    bankNotifVm: BankNotifSettingsViewModel? = null,
     onSetDriveShowStatus: (Boolean) -> Unit = {},
     onConnectDriveExport: () -> Unit = {},
     onRunDriveExport: () -> Unit = {},
@@ -350,6 +358,16 @@ private fun BoxWithConstraintsScope.UI(
                         launchedFromOnboarding = false
                     )
                 )
+            }
+        }
+
+        if (bankNotifVm != null) {
+            item {
+                SettingsSectionDivider(text = stringResource(R.string.bank_notif_title))
+
+                Spacer(Modifier.height(16.dp))
+
+                BankNotifSettings(vm = bankNotifVm)
             }
         }
 
@@ -626,6 +644,176 @@ private fun BoxWithConstraintsScope.UI(
             onClose = { appearanceModal = AppearanceModal.NONE },
         )
     }
+
+    if (bankNotifVm != null) {
+        BankNotifModal(vm = bankNotifVm)
+    }
+}
+
+@Composable
+private fun BankNotifSettings(vm: BankNotifSettingsViewModel) {
+    val state by vm.state.collectAsState()
+    val accounts by vm.accounts.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) vm.refresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    AppSwitch(
+        lockApp = state.enabled,
+        onSetLockApp = vm::setEnabled,
+        text = stringResource(R.string.bank_notif_read),
+        description = when {
+            !state.enabled -> ""
+            state.access -> stringResource(R.string.bank_notif_access_on)
+            else -> stringResource(R.string.bank_notif_access_off)
+        },
+        icon = R.drawable.ic_notification_m,
+    )
+
+    if (!state.enabled) return
+
+    if (!state.access) {
+        Spacer(Modifier.height(12.dp))
+
+        SettingsDefaultButton(
+            icon = R.drawable.ic_notification_m,
+            text = stringResource(R.string.bank_notif_access_off),
+        ) { vm.openAccess() }
+    }
+
+    Spacer(Modifier.height(12.dp))
+
+    SettingsDefaultButton(
+        icon = R.drawable.ic_home,
+        text = stringResource(R.string.bank_notif_style),
+        description = stringResource(state.style.label()),
+    ) { vm.open(BankModal.Style) }
+
+    Spacer(Modifier.height(12.dp))
+
+    SettingsDefaultButton(
+        icon = R.drawable.ic_accounts,
+        text = stringResource(R.string.bank_notif_apps),
+        description = if (state.apps.isEmpty()) {
+            stringResource(R.string.bank_notif_apps_none)
+        } else {
+            state.apps.joinToString(" · ") { app ->
+                val account = accounts.find { it.first == app.accountId }?.second
+                if (account == null) app.name else "${app.name} → $account"
+            }
+        },
+    ) { vm.open(BankModal.Apps) }
+
+    Spacer(Modifier.height(12.dp))
+
+    AppSwitch(
+        lockApp = state.gmail,
+        onSetLockApp = vm::setGmail,
+        text = stringResource(R.string.bank_notif_gmail),
+        description = stringResource(R.string.bank_notif_gmail_description),
+        icon = R.drawable.ic_vue_main_notification,
+    )
+}
+
+@Composable
+private fun BoxWithConstraintsScope.BankNotifModal(vm: BankNotifSettingsViewModel) {
+    val state by vm.state.collectAsState()
+    val modal by vm.modal.collectAsState()
+    val accounts by vm.accounts.collectAsState()
+    val installed by vm.installed.collectAsState()
+    val close = { vm.open(BankModal.None) }
+
+    IvyModal(
+        id = null,
+        visible = modal != BankModal.None,
+        dismiss = close,
+        PrimaryAction = {
+            ModalSet(label = stringResource(R.string.rivy_done), onClick = close)
+        },
+    ) {
+        Spacer(Modifier.height(32.dp))
+
+        val target = modal
+        val pickedApp = (target as? BankModal.PickAccount)?.let { t -> state.apps.find { it.pkg == t.pkg } }
+        ModalTitle(
+            text = when (target) {
+                BankModal.Style -> stringResource(R.string.bank_notif_style)
+                BankModal.PickApp -> stringResource(R.string.bank_notif_pick_app)
+                is BankModal.PickAccount -> stringResource(
+                    R.string.bank_notif_pick_account,
+                    pickedApp?.name.orEmpty()
+                )
+                else -> stringResource(R.string.bank_notif_apps)
+            }
+        )
+
+        Spacer(Modifier.height(16.dp))
+
+        when (target) {
+            BankModal.Style -> BankNotifStyle.entries.forEach { style ->
+                ChoiceRow(
+                    text = stringResource(style.label()),
+                    selected = style == state.style,
+                ) { vm.setStyle(style) }
+            }
+
+            BankModal.Apps -> {
+                state.apps.forEach { app ->
+                    val account = accounts.find { it.first == app.accountId }?.second
+                    ChoiceRow(
+                        text = if (account == null) {
+                            app.name
+                        } else {
+                            "${app.name} · ${stringResource(R.string.bank_notif_into, account)}"
+                        },
+                        selected = false,
+                    ) { vm.open(BankModal.PickAccount(app.pkg)) }
+                }
+                ChoiceRow(
+                    text = "+ ${stringResource(R.string.bank_notif_add_app)}",
+                    selected = false,
+                ) { vm.open(BankModal.PickApp) }
+            }
+
+            BankModal.PickApp -> installed.forEach { (pkg, name) ->
+                ChoiceRow(
+                    text = name,
+                    selected = state.apps.any { it.pkg == pkg },
+                ) { vm.pickApp(pkg, name) }
+            }
+
+            is BankModal.PickAccount -> {
+                accounts.forEach { (id, name) ->
+                    ChoiceRow(
+                        text = name,
+                        selected = pickedApp?.accountId == id,
+                    ) { vm.pickAccount(target.pkg, id) }
+                }
+                ChoiceRow(
+                    text = stringResource(R.string.bank_notif_no_account),
+                    selected = pickedApp != null && pickedApp.accountId == null,
+                ) { vm.pickAccount(target.pkg, null) }
+                ChoiceRow(
+                    text = stringResource(R.string.bank_notif_remove_app),
+                    selected = false,
+                ) { vm.removeApp(target.pkg) }
+            }
+
+            BankModal.None -> Unit
+        }
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+private fun BankNotifStyle.label(): Int = when (this) {
+    BankNotifStyle.STRIP -> R.string.bank_notif_style_strip
+    BankNotifStyle.CARD -> R.string.bank_notif_style_card
 }
 
 private enum class AppearanceModal { NONE, NAV_STYLE, TAB_ORDER, PALETTE }

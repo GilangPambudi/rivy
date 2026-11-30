@@ -66,6 +66,7 @@ import com.ivy.legacy.data.LegacyDueSection
 import com.ivy.legacy.data.model.MainTab
 import com.ivy.legacy.data.model.Month
 import com.ivy.legacy.data.model.TimePeriod
+import com.ivy.legacy.banknotif.BankNotifsState
 import com.ivy.legacy.driveexport.DriveExportState
 import com.ivy.legacy.ivyWalletCtx
 import com.ivy.legacy.ui.component.transaction.TransactionsDividerLine
@@ -263,6 +264,8 @@ fun BoxWithConstraintsScope.HomeUi(
             onSyncDrive = {
                 onEvent(HomeEvent.SyncDrive)
             },
+            bankNotifs = uiState.bankNotifs,
+            onBankNotifEvent = onEvent,
         )
     }
 
@@ -372,6 +375,8 @@ fun HomeLazyColumn(
     pullState: PullToRefreshState,
     driveExport: DriveExportState = HomeState.NoDriveExport,
     onSyncDrive: () -> Unit = {},
+    bankNotifs: BankNotifsState = BankNotifsState(),
+    onBankNotifEvent: (HomeEvent) -> Unit = {},
 ) {
     val ivyContext = ivyWalletCtx()
 
@@ -445,6 +450,12 @@ fun HomeLazyColumn(
                 )
             }
         }
+
+        bankNotifSection(
+            state = bankNotifs,
+            currency = baseData.baseCurrency,
+            onEvent = onBankNotifEvent,
+        )
 
         item {
             CustomerJourney(

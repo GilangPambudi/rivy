@@ -34,12 +34,14 @@ import com.ivy.legacy.datamodel.Account
 import com.ivy.legacy.datamodel.Settings
 import com.ivy.legacy.datamodel.temp.toLegacyDomain
 import com.ivy.legacy.domain.action.settings.UpdateSettingsAct
+import com.ivy.legacy.banknotif.BankNotifs
 import com.ivy.legacy.driveexport.DriveExport
 import com.ivy.legacy.domain.action.viewmodel.home.ShouldHideIncomeAct
 import com.ivy.legacy.utils.dateNowUTC
 import com.ivy.legacy.utils.ioThread
 import com.ivy.navigation.BalanceScreen
 import com.ivy.navigation.MainScreen
+import com.ivy.navigation.BankNotifsScreen
 import com.ivy.navigation.Navigation
 import com.ivy.ui.ComposeViewModel
 import com.ivy.wallet.domain.action.account.AccountsAct
@@ -96,6 +98,7 @@ class HomeViewModel @Inject constructor(
     private val timeConverter: TimeConverter,
     private val features: Features,
     private val driveExport: DriveExport,
+    private val bankNotifs: BankNotifs,
 ) : ComposeViewModel<HomeState, HomeEvent>() {
     private var currentTheme by mutableStateOf(Theme.AUTO)
     private var name by mutableStateOf("")
@@ -159,6 +162,7 @@ class HomeViewModel @Inject constructor(
             hideIncome = getHideIncome(),
             shouldShowAccountSpecificColorInTransactions = getShouldShowAccountSpecificColorInTransactions(),
             driveExport = driveExport.state.collectAsState().value,
+            bankNotifs = bankNotifs.state.collectAsState().value,
         )
     }
 
@@ -257,6 +261,10 @@ class HomeViewModel @Inject constructor(
                 is HomeEvent.DismissCustomerJourneyCard -> dismissCustomerJourneyCard(event.card)
                 is HomeEvent.SetExpanded -> setExpanded(event.expanded)
                 HomeEvent.SyncDrive -> ioThread { driveExport.export() }
+                HomeEvent.OpenBankNotifs -> nav.navigateTo(BankNotifsScreen)
+                is HomeEvent.AddBankNotif -> ioThread { bankNotifs.editScreen(event.id) }
+                    ?.let(nav::navigateTo)
+                is HomeEvent.SkipBankNotif -> bankNotifs.skip(event.id)
             }
         }
     }
