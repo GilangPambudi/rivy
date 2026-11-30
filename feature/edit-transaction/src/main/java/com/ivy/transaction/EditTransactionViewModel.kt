@@ -31,6 +31,7 @@ import com.ivy.data.repository.TransactionRepository
 import com.ivy.data.repository.mapper.TagMapper
 import com.ivy.data.repository.mapper.TransactionMapper
 import com.ivy.domain.features.Features
+import com.ivy.legacy.banknotif.BankNotifs
 import com.ivy.legacy.data.EditTransactionDisplayLoan
 import com.ivy.legacy.datamodel.Account
 import com.ivy.legacy.datamodel.temp.toDomain
@@ -107,6 +108,7 @@ class EditTransactionViewModel @Inject constructor(
     private val timeConverter: TimeConverter,
     private val timeProvider: TimeProvider,
     private val dateTimePicker: DateTimePicker,
+    private val bankNotifs: BankNotifs,
 ) : ComposeViewModel<EditTransactionViewState, EditTransactionViewEvent>() {
 
     private var transactionType by mutableStateOf(TransactionType.EXPENSE)
@@ -137,6 +139,7 @@ class EditTransactionViewModel @Inject constructor(
 
     private var loadedTransaction: Transaction? = null
     private var editMode = false
+    private var bankNotifId: String? = null
 
     // Used for optimising in updating all loan/loanRecords
     private var accountsChanged = false
@@ -174,9 +177,13 @@ class EditTransactionViewModel @Inject constructor(
                 ),
                 categoryId = screen.categoryId,
                 type = screen.type,
-                amount = BigDecimal.ZERO,
-                toAmount = BigDecimal.ZERO
+                amount = screen.amount?.toBigDecimal() ?: BigDecimal.ZERO,
+                toAmount = BigDecimal.ZERO,
+                title = screen.title,
+                description = screen.description,
+                dateTime = screen.dateTime,
             )
+            bankNotifId = screen.bankNotifId.takeIf { screen.initialTransactionId == null }
 
             tags = tagList.await()
             transactionAssociatedTags =
@@ -752,6 +759,11 @@ class EditTransactionViewModel @Inject constructor(
                 }
 
                 refreshWidget(WalletBalanceWidgetReceiver::class.java)
+            }
+
+            bankNotifId?.let {
+                bankNotifs.resolved(it, category?.id?.value)
+                bankNotifId = null
             }
 
             if (closeScreen) {

@@ -30,4 +30,7 @@ sealed interface HomeEvent {
     data object SelectNextMonth : HomeEvent
     data object SelectPreviousMonth : HomeEvent
     data object SyncDrive : HomeEvent
+    data object OpenBankNotifs : HomeEvent
+    data class AddBankNotif(val id: String) : HomeEvent
+    data class SkipBankNotif(val id: String) : HomeEvent
 }

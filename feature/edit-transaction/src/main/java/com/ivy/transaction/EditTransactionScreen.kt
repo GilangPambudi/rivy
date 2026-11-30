@@ -430,7 +430,7 @@ private fun BoxWithConstraintsScope.UI(
     }
 
     onScreenStart {
-        if (screen.initialTransactionId == null) {
+        if (screen.initialTransactionId == null && screen.amount == null) {
             amountModalShown = true
         }
     }

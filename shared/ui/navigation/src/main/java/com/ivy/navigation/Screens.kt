@@ -4,6 +4,7 @@ import com.ivy.base.legacy.Transaction
 import com.ivy.base.model.TransactionType
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import java.time.Instant
 import java.util.UUID
 
 data object MainScreen : Screen {
@@ -28,8 +29,18 @@ data class EditTransactionScreen(
     val type: TransactionType,
     // extras
     val accountId: UUID? = null,
-    val categoryId: UUID? = null
+    val categoryId: UUID? = null,
+    val amount: Double? = null,
+    val title: String? = null,
+    val description: String? = null,
+    val dateTime: Instant? = null,
+    val bankNotifId: String? = null,
 ) : Screen {
+    override val isLegacy: Boolean
+        get() = true
+}
+
+data object BankNotifsScreen : Screen {
     override val isLegacy: Boolean
         get() = true
 }
