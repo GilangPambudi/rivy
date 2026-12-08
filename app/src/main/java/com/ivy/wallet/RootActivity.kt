@@ -41,6 +41,7 @@ import com.ivy.domain.RootScreen
 import com.ivy.home.customerjourney.CustomerJourneyCardsProvider
 import com.ivy.legacy.Constants
 import com.ivy.legacy.IvyWalletCtx
+import com.ivy.legacy.banknotif.BankNotifs
 import com.ivy.legacy.rivyui.ApplyRivyPalette
 import com.ivy.legacy.rivyui.RivyUi
 import com.ivy.legacy.appDesign
@@ -66,6 +67,9 @@ import javax.inject.Inject
 class RootActivity : AppCompatActivity(), RootScreen {
     @Inject
     lateinit var ivyContext: IvyWalletCtx
+
+    @Inject
+    lateinit var bankNotifs: BankNotifs
 
     @Inject
     lateinit var navigation: Navigation
@@ -320,6 +324,7 @@ class RootActivity : AppCompatActivity(), RootScreen {
 
     override fun onResume() {
         super.onResume()
+        bankNotifs.ensureListening()
         if (viewModel.isAppLockEnabled()) {
             viewModel.checkUserInactiveTimeStatus()
         }
