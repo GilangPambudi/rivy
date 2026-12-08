@@ -12,7 +12,8 @@ enum class IvyNotificationChannel(
     val channelName: String,
     val description: String,
     val importance: Int = NotificationManager.IMPORTANCE_MAX,
-    val bypassDnd: Boolean = true
+    val bypassDnd: Boolean = true,
+    val vibrate: Boolean = true,
 ) {
     TRANSACTION_REMINDER(
         channelId = "transaction_reminder",
@@ -20,6 +21,14 @@ enum class IvyNotificationChannel(
         description = "Reminding you to record your transactions on a daily basis.",
         importance = NotificationManager.IMPORTANCE_HIGH,
         bypassDnd = false
+    ),
+    BANK_SUGGESTIONS(
+        channelId = "bank_suggestions",
+        channelName = "Detected transactions",
+        description = "How many transactions Rivy detected from bank notifications and you have not reviewed yet.",
+        importance = NotificationManager.IMPORTANCE_LOW,
+        bypassDnd = false,
+        vibrate = false,
     );
 
     @SuppressLint("WrongConstant")
@@ -35,7 +44,7 @@ enum class IvyNotificationChannel(
         channel.description = description
         channel.lightColor = colorPurple
         channel.enableLights(true)
-        channel.enableVibration(true)
+        channel.enableVibration(vibrate)
         channel.setBypassDnd(false)
         return channel
     }

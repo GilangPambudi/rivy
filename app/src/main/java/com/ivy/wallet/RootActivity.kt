@@ -1,10 +1,12 @@
 package com.ivy.wallet
 
+import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
@@ -13,6 +15,7 @@ import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
@@ -70,6 +73,9 @@ class RootActivity : AppCompatActivity(), RootScreen {
 
     @Inject
     lateinit var bankNotifs: BankNotifs
+
+    private val askPostNotifications =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     @Inject
     lateinit var navigation: Navigation
@@ -325,9 +331,23 @@ class RootActivity : AppCompatActivity(), RootScreen {
     override fun onResume() {
         super.onResume()
         bankNotifs.ensureListening()
+        askBankNoticePermission()
         if (viewModel.isAppLockEnabled()) {
             viewModel.checkUserInactiveTimeStatus()
         }
+    }
+
+    /** Android 13+ needs this for the "new transactions" notification; asked once. */
+    private fun askBankNoticePermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        if (!bankNotifs.shouldAskNotificationPermission()) return
+        bankNotifs.markNotificationPermissionAsked()
+        askPostNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     override fun onPause() {

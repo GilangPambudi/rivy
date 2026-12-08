@@ -1,10 +1,13 @@
 package com.ivy.legacy.banknotif
 
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.ivy.base.legacy.SharedPrefs
 import com.ivy.base.model.TransactionType
@@ -16,6 +19,8 @@ import com.ivy.data.repository.AccountRepository
 import com.ivy.data.repository.CategoryRepository
 import com.ivy.data.repository.TransactionRepository
 import com.ivy.navigation.EditTransactionScreen
+import com.ivy.wallet.android.notification.IvyNotificationChannel
+import com.ivy.wallet.android.notification.NotificationService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +83,7 @@ class BankNotifs @Inject constructor(
     private val categoryRepository: CategoryRepository,
     private val transactionRepository: TransactionRepository,
     private val timeConverter: TimeConverter,
+    private val notificationService: NotificationService,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -95,6 +101,9 @@ class BankNotifs @Inject constructor(
             (0 until array.length()).map { array.getString(it) }
         }.getOrDefault(emptyList())
     )
+
+    /** Suggestions counted in the notification; set at start so starting never posts it. */
+    private var noticeCount: Int = if (_state.value.active) _state.value.items.size else 0
 
     init {
         _state.value.items.filter { it.title == null }.forEach { refreshTitle(it.id) }
@@ -139,6 +148,7 @@ class BankNotifs @Inject constructor(
     fun setEnabled(enabled: Boolean) {
         sharedPrefs.putBoolean(KEY_ENABLED, enabled)
         _state.value = _state.value.copy(enabled = enabled, access = hasAccess())
+        updateNotice(_state.value.items.size)
     }
 
     fun setGmail(gmail: Boolean) {
@@ -395,6 +405,57 @@ class BankNotifs @Inject constructor(
         }
         sharedPrefs.putString(KEY_ITEMS, array.toString())
         _state.value = _state.value.copy(items = items)
+        updateNotice(items.size)
+    }
+
+
+    /**
+     * One quiet notification with the number of suggestions waiting for review,
+     * posted when a new one arrives and kept in step while the owner adds or
+     * skips them. It is never posted just because the app started.
+     */
+    @Synchronized
+    private fun updateNotice(pending: Int) {
+        val count = if (_state.value.active) pending else 0
+        val previous = noticeCount
+        noticeCount = count
+        if (count == 0) {
+            runCatching { notificationService.dismissNotification(NOTICE_ID) }
+            return
+        }
+        val shown = runCatching {
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .activeNotifications.any { it.id == NOTICE_ID }
+        }.getOrDefault(false)
+        if (count <= previous && !shown) return
+        val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            ?.let {
+                PendingIntent.getActivity(
+                    context,
+                    NOTICE_ID,
+                    it,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+            }
+        val notification = notificationService
+            .defaultIvyNotification(
+                channel = IvyNotificationChannel.BANK_SUGGESTIONS,
+                priority = NotificationCompat.PRIORITY_LOW,
+            )
+            .setContentTitle(if (count == 1) "1 new transaction" else "$count new transactions")
+            .setContentText("Detected from your bank notifications. Tap to review.")
+            .setNumber(count)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+        notificationService.showNotification(notification, NOTICE_ID)
+    }
+
+    fun shouldAskNotificationPermission(): Boolean =
+        _state.value.active && !sharedPrefs.getBoolean(KEY_ASKED_POST, false)
+
+    fun markNotificationPermissionAsked() {
+        sharedPrefs.putBoolean(KEY_ASKED_POST, true)
     }
 
     private fun readCategories(): Map<String, String> = runCatching {
@@ -412,6 +473,8 @@ class BankNotifs @Inject constructor(
         private const val HISTORY_DAYS = 120L
         private const val SEEN_LIMIT = 200
         private const val KEY_SEEN = "bank_notif_seen"
+        private const val KEY_ASKED_POST = "bank_notif_asked_post"
+        private const val NOTICE_ID = 4207
         private const val ITEMS_LIMIT = 100
         private const val DUPLICATE_MS = 10 * 60 * 1000L
         private const val EMAIL_MATCH_MS = 30 * 60 * 1000L
