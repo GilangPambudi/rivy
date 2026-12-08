@@ -1,8 +1,10 @@
 package com.ivy.legacy.banknotif
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import androidx.core.app.NotificationManagerCompat
 import com.ivy.base.legacy.SharedPrefs
 import com.ivy.base.model.TransactionType
@@ -82,10 +84,21 @@ class BankNotifs @Inject constructor(
     private val _state = MutableStateFlow(read())
     val state: StateFlow<BankNotifsState> = _state.asStateFlow()
 
-    private val seen = ArrayDeque<String>()
+    /**
+     * Notifications already turned into suggestions, kept across restarts so a
+     * reconnect that re-reads the notification shade does not bring back a
+     * suggestion the owner already added or skipped.
+     */
+    private val seen: ArrayDeque<String> = ArrayDeque(
+        runCatching {
+            val array = JSONArray(sharedPrefs.getString(KEY_SEEN, null) ?: "[]")
+            (0 until array.length()).map { array.getString(it) }
+        }.getOrDefault(emptyList())
+    )
 
     init {
         _state.value.items.filter { it.title == null }.forEach { refreshTitle(it.id) }
+        ensureListening()
     }
 
     private fun read(): BankNotifsState = BankNotifsState(
@@ -101,6 +114,20 @@ class BankNotifs @Inject constructor(
 
     fun refreshAccess() {
         _state.value = _state.value.copy(access = hasAccess())
+    }
+
+    /**
+     * Asks Android to reconnect the notification listener. Samsung and RAM
+     * cleaners stop it silently while access still shows "allowed", and
+     * Android does not reconnect it by itself. Safe to call often: it does
+     * nothing when the listener is already connected.
+     */
+    fun ensureListening() {
+        val current = _state.value
+        if (!current.active || !hasAccess()) return
+        runCatching {
+            NotificationListenerService.requestRebind(ComponentName(context, BankNotifListener::class.java))
+        }
     }
 
     fun hasAccess(): Boolean =
@@ -154,10 +181,11 @@ class BankNotifs @Inject constructor(
             return
         }
         val app = current.apps.find { it.pkg == pkg } ?: return
-        val key = "$pkg|$text"
+        val key = "$pkg|$time|${text.hashCode()}"
         if (key in seen) return
         seen.addLast(key)
-        if (seen.size > SEEN_LIMIT) seen.removeFirst()
+        while (seen.size > SEEN_LIMIT) seen.removeFirst()
+        sharedPrefs.putString(KEY_SEEN, JSONArray(seen.toList()).toString())
         if (current.items.any { it.pkg == pkg && it.text == text && kotlin.math.abs(it.time - time) < DUPLICATE_MS }) {
             return
         }
@@ -382,7 +410,8 @@ class BankNotifs @Inject constructor(
         private const val KEY_CATEGORIES = "bank_notif_categories"
         private const val KEY_LEARNED = "bank_notif_learned"
         private const val HISTORY_DAYS = 120L
-        private const val SEEN_LIMIT = 50
+        private const val SEEN_LIMIT = 200
+        private const val KEY_SEEN = "bank_notif_seen"
         private const val ITEMS_LIMIT = 100
         private const val DUPLICATE_MS = 10 * 60 * 1000L
         private const val EMAIL_MATCH_MS = 30 * 60 * 1000L

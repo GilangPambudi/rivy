@@ -71,6 +71,13 @@ creates suggestions. Gmail notifications show only the start of an email, so
 BCA's details may not reach it; reading full emails would need the Gmail API.
 Turning the switch off or reading no apps hides everything.
 
+Samsung and RAM cleaners stop the notification listener silently while access
+still shows "allowed". Rivy asks Android to reconnect it whenever the app
+starts or comes to the front and when the listener disconnects, and on
+reconnect it reads the bank notifications still in the shade. Notifications
+already turned into suggestions are remembered across restarts
+(`bank_notif_seen`), so an added or skipped one does not come back.
+
 Suggestions never copy the notification into the description; it stays
 empty. The merchant comes from bank-specific places first (Jago "membayar
 ... ke X" and the email "Ke X <account>", BCA "Payment to", blu "bluAccount X
