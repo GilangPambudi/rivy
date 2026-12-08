@@ -79,8 +79,9 @@ already turned into suggestions are remembered across restarts
 (`bank_notif_seen`), so an added or skipped one does not come back.
 
 When a new suggestion arrives Rivy posts one quiet notification (channel
-"Detected transactions", no sound or vibration): "Eh, kayaknya ada N transaksi
-baru", N being all suggestions not reviewed yet, so the owner can review them
+"Detected transactions", no sound or vibration): title "N new transactions",
+text "Detected from your bank notifications. Tap to review.", N being all
+suggestions not reviewed yet, so the owner can review them
 at night. It updates as suggestions are added or skipped, disappears at zero,
 is never posted just because the app started, and opens Rivy. Rivy asks for
 the Android 13+ notification permission once, when bank notifications are on.

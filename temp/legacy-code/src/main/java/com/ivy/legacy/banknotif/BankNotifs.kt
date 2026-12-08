@@ -443,8 +443,8 @@ class BankNotifs @Inject constructor(
                 channel = IvyNotificationChannel.BANK_SUGGESTIONS,
                 priority = NotificationCompat.PRIORITY_LOW,
             )
-            .setContentTitle("Rivy")
-            .setContentText("Eh, kayaknya ada $count transaksi baru")
+            .setContentTitle(if (count == 1) "1 new transaction" else "$count new transactions")
+            .setContentText("Detected from your bank notifications. Tap to review.")
             .setNumber(count)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
