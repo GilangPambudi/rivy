@@ -18,7 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.ripple.rememberRipple
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.geometry.Rect
@@ -397,8 +398,8 @@ private fun PillBar(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
+                .padding(if (wideIndicator) PaddingValues(6.dp) else PaddingValues(horizontal = 8.dp)),
+            horizontalArrangement = if (wideIndicator) Arrangement.spacedBy(4.dp) else Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEachIndexed { index, tab ->
@@ -406,6 +407,7 @@ private fun PillBar(
                     Spacer(Modifier.width(FAB_BUTTON_SIZE))
                 }
                 PillTab(
+                    modifier = if (wideIndicator) Modifier.weight(1f).fillMaxHeight() else Modifier,
                     tab = tab,
                     selected = index == position.roundToInt(),
                     wideIndicator = wideIndicator,
@@ -424,6 +426,7 @@ private fun PillTab(
     selected: Boolean,
     wideIndicator: Boolean,
     onIndicatorPlaced: (Rect) -> Unit,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val (icon, label, iconSize) = when (tab) {
@@ -436,23 +439,22 @@ private fun PillTab(
     val interaction = remember { MutableInteractionSource() }
     val ripple = rememberRipple()
     Column(
-        modifier = Modifier
+        modifier = modifier
             .thenIf(wideIndicator) {
-                widthIn(min = 84.dp)
-                    .onGloballyPositioned { onIndicatorPlaced(it.boundsInRoot()) }
+                onGloballyPositioned { onIndicatorPlaced(it.boundsInRoot()) }
                     .clip(CircleShape)
                     .indication(interaction, ripple)
             }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(
-                start = if (wideIndicator) 12.dp else 2.dp,
-                end = if (wideIndicator) 12.dp else 2.dp,
-                top = if (wideIndicator) 10.5.dp else 6.dp,
-                bottom = if (wideIndicator) 5.5.dp else 6.dp,
+                start = if (wideIndicator) 4.dp else 2.dp,
+                end = if (wideIndicator) 4.dp else 2.dp,
+                top = if (wideIndicator) 5.dp else 6.dp,
+                bottom = if (wideIndicator) 0.dp else 6.dp,
             )
             .testTag("pill_tab_${tab.name.lowercase()}"),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (wideIndicator) 2.dp else 4.dp),
+        verticalArrangement = Arrangement.spacedBy(if (wideIndicator) 2.dp else 4.dp, Alignment.CenterVertically),
     ) {
         Box(
             modifier = Modifier
