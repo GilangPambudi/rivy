@@ -17,6 +17,10 @@ on:
         description: 'Publish this build as a GitHub Release'
         type: boolean
         default: false
+      notes:
+        description: 'Release notes (empty = notes generated from commits)'
+        type: string
+        default: ''
 
 jobs:
   assemble_apk:
@@ -69,14 +73,22 @@ jobs:
           (inputs.release || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]')))
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
         run: |
           name=$(git log -1 --format=%cd --date=format:%Y.%m.%d)
           code=$(git rev-list --count HEAD)
           cp app/build/outputs/apk/release/app-release.apk Rivy.apk
-          gh release create "v$name-$code" Rivy.apk \
+          # The in-app updater checks the APK against this file.
+          sha256sum Rivy.apk > Rivy.apk.sha256
+          if [ -n "$NOTES" ]; then
+            notes_args=(--notes "$NOTES")
+          else
+            notes_args=(--generate-notes)
+          fi
+          gh release create "v$name-$code" Rivy.apk Rivy.apk.sha256 \
             --target "$GITHUB_SHA" \
             --title "Rivy $name ($code)" \
-            --generate-notes
+            "${notes_args[@]}"
 
       # Without a signing key: the same app, signed with the public test key.
       - name: Build Demo APK

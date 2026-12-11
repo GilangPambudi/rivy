@@ -519,4 +519,17 @@
     <string name="search_tags">Tag Pencarian</string>
     <string name="language">Bahasa</string>
     <string name="budget_exceeded_info">Anggaran terlampaui sebesar %1$s %2$s</string>
+    <string name="update_app">Perbarui aplikasi</string>
+    <string name="update_current">Versi saat ini %1$s</string>
+    <string name="update_checking">Memeriksa pembaruan…</string>
+    <string name="update_up_to_date">Sudah versi terbaru</string>
+    <string name="update_available">Versi %1$s tersedia</string>
+    <string name="update_now">Perbarui</string>
+    <string name="update_later">Nanti</string>
+    <string name="update_downloading">Mengunduh %1$d%%</string>
+    <string name="update_installing">Membuka pemasang…</string>
+    <string name="update_permission">Android perlu izin sekali: izinkan Rivy memasang aplikasi, lalu kembali ke sini.</string>
+    <string name="update_debug">Versi %1$s tersedia. Ini build debug, jadi pasang sendiri.</string>
+    <string name="update_failed">Gagal memperbarui: %1$s. Ketuk untuk coba lagi.</string>
+    <string name="update_install_failed">Gagal memasang pembaruan</string>
 </resources>

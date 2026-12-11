@@ -90,6 +90,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import com.ivy.legacy.rivyui.Palette
 import com.ivy.legacy.rivyui.RivyUiState
+import com.ivy.settings.update.UpdateStatus
+import com.ivy.settings.update.UpdateViewModel
 import com.ivy.wallet.ui.theme.components.IvyIcon
 import com.ivy.wallet.ui.theme.modal.DeleteModal
 import com.ivy.wallet.ui.theme.modal.IvyModal
@@ -130,6 +132,7 @@ fun BoxWithConstraintsScope.SettingsScreen() {
         driveState = uiState.driveState,
         onRivyUiEvent = viewModel::onEvent,
         bankNotifVm = screenScopedViewModel(),
+        updateVm = screenScopedViewModel(),
         onAddRecentDriveFile = {
             viewModel.onEvent(SettingsEvent.AddRecentDriveFile)
         },
@@ -221,6 +224,7 @@ private fun BoxWithConstraintsScope.UI(
     driveState: DriveExportState? = null,
     onRivyUiEvent: (SettingsEvent) -> Unit = {},
     bankNotifVm: BankNotifSettingsViewModel? = null,
+    updateVm: UpdateViewModel? = null,
     onSetDriveShowStatus: (Boolean) -> Unit = {},
     onConnectDriveExport: () -> Unit = {},
     onRunDriveExport: () -> Unit = {},
@@ -525,6 +529,12 @@ private fun BoxWithConstraintsScope.UI(
 
             Spacer(Modifier.height(16.dp))
 
+            if (updateVm != null) {
+                UpdateAppButton(vm = updateVm)
+
+                Spacer(Modifier.height(12.dp))
+            }
+
             val rootScreen = rootScreen()
             SettingsPrimaryButton(
                 icon = R.drawable.github_logo,
@@ -648,7 +658,116 @@ private fun BoxWithConstraintsScope.UI(
     if (bankNotifVm != null) {
         BankNotifModal(vm = bankNotifVm)
     }
+
+    if (updateVm != null) {
+        UpdateModal(vm = updateVm)
+    }
 }
+
+@Composable
+private fun UpdateAppButton(vm: UpdateViewModel) {
+    val status by vm.status.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) vm.onResume()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val rootScreen = rootScreen()
+    val current = stringResource(
+        R.string.update_current,
+        "${rootScreen.buildVersionName} (${rootScreen.buildVersionCode})"
+    )
+    val detail = when (val s = status) {
+        UpdateStatus.Idle -> null
+        UpdateStatus.Checking -> stringResource(R.string.update_checking)
+        UpdateStatus.UpToDate -> stringResource(R.string.update_up_to_date)
+        is UpdateStatus.Available -> stringResource(R.string.update_available, s.release.versionName)
+        is UpdateStatus.NeedsPermission -> stringResource(R.string.update_permission)
+        is UpdateStatus.Downloading -> stringResource(R.string.update_downloading, s.percent)
+        UpdateStatus.Installing -> stringResource(R.string.update_installing)
+        is UpdateStatus.DebugNewer -> stringResource(R.string.update_debug, s.release.versionName)
+        is UpdateStatus.Failed -> stringResource(R.string.update_failed, s.reason)
+    }
+    SettingsDefaultButton(
+        icon = R.drawable.ic_refresh,
+        text = stringResource(R.string.update_app),
+        description = if (detail == null) current else "$current\n$detail",
+    ) {
+        when (status) {
+            is UpdateStatus.Available, is UpdateStatus.NeedsPermission -> vm.update()
+            else -> vm.check()
+        }
+    }
+}
+
+@Composable
+private fun BoxWithConstraintsScope.UpdateModal(vm: UpdateViewModel) {
+    val status by vm.status.collectAsState()
+    val release = when (val s = status) {
+        is UpdateStatus.Available -> s.release
+        is UpdateStatus.NeedsPermission -> s.release
+        is UpdateStatus.Downloading -> s.release
+        else -> null
+    }
+    val downloading = status as? UpdateStatus.Downloading
+    IvyModal(
+        id = null,
+        visible = release != null,
+        dismiss = vm::later,
+        SecondaryActions = {
+            ModalSkip(
+                text = stringResource(R.string.update_later),
+                onClick = vm::later,
+            )
+        },
+        PrimaryAction = {
+            ModalSet(
+                label = if (downloading != null) {
+                    stringResource(R.string.update_downloading, downloading.percent)
+                } else {
+                    stringResource(R.string.update_now)
+                },
+                enabled = downloading == null,
+                onClick = vm::update,
+            )
+        },
+    ) {
+        Spacer(Modifier.height(32.dp))
+
+        ModalTitle(text = stringResource(R.string.update_available, release?.versionName.orEmpty()))
+
+        val notes = release?.notes.orEmpty().let {
+            if (it.length > UPDATE_NOTES_MAX) it.take(UPDATE_NOTES_MAX).trimEnd() + "…" else it
+        }
+        if (notes.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                modifier = Modifier.padding(horizontal = 32.dp),
+                text = notes,
+                style = UI.typo.b2.style(color = UI.colors.pureInverse, fontWeight = FontWeight.Medium),
+            )
+        }
+
+        if (status is UpdateStatus.NeedsPermission) {
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                modifier = Modifier.padding(horizontal = 32.dp),
+                text = stringResource(R.string.update_permission),
+                style = UI.typo.c.style(color = UI.colors.gray, fontWeight = FontWeight.Medium),
+            )
+        }
+
+        Spacer(Modifier.height(32.dp))
+    }
+}
+
+private const val UPDATE_NOTES_MAX = 600
 
 @Composable
 private fun BankNotifSettings(vm: BankNotifSettingsViewModel) {

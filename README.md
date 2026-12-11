@@ -21,6 +21,11 @@ What Rivy adds or changes:
 - optional automatic export of two CSV files to Google Drive, updated after
   every change, for reading with an AI assistant
 - an `000` key on the amount keypad for IDR
+- pill navbar styles whose active indicator fills each tab's equal slot and
+  slides with the swipe between tabs
+- updates itself from GitHub Releases: Settings, **Update app** checks the
+  latest release, downloads the APK, verifies its SHA-256 and opens Android's
+  install screen (it never checks on its own)
 - no Firebase, and no Play Store, Telegram or review links
 
 ## Getting the app
@@ -28,7 +33,8 @@ What Rivy adds or changes:
 Rivy is not on the Play Store. Download `Rivy.apk` from the
 [Releases page](https://github.com/GilangPambudi/rivy/releases)
 and open it on your phone. Android may ask you to allow installing apps from
-your browser or file manager.
+your browser or file manager. After that, use **Settings, Update app** to get
+new versions.
 
 ## Moving from Ivy Wallet
 

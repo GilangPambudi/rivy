@@ -43,6 +43,14 @@ deleted from GitHub on 2026-11-26 at the owner's request.
   linking to this repository. Settings "Product" is removed.
 - In pill styles the active indicator slides with the swipe between tabs. The
   + button stays on Reports and Settings but is grayed out and disabled.
+- "Perfect navbar actived" (Sheesh reference, 2026-12-12): every pill style
+  (Pill, Pill + label, Pill center) gives each tab an equal slot
+  (`weight(1f)`), and the indicator (primary at 18%) fills the whole slot,
+  bar height minus 6 dp, keeping its size while it slides. The bar has a
+  1 dp `UI.colors.medium` border at 65% plus the shadow. Active icon and
+  label share `UI.colors.primary`, label medium weight (not bold); inactive
+  is gray. Ripple is clipped to the slot capsule. Pill and Pill + label now
+  look the same; Classic is unchanged.
 - Amount keypad bottom row for IDR: `000`, `0`, backspace.
 
 ## Drive export
@@ -101,6 +109,18 @@ from a file in this public repository. Code:
 `temp/legacy-code/.../banknotif/` (parser, store, listener service), Home in
 `feature/home/.../BankNotifUi.kt` and `BankNotifsScreen.kt`.
 
+## Update app
+
+Settings, Other, "Update app" shows the current version and checks
+`releases/latest` of this repository only when tapped (no check on app
+start). If the release's version code (number after the last `-` in the tag)
+is higher, a modal shows "Version X available", the trimmed notes and
+Update / Later. Update asks once for "install unknown apps" permission,
+downloads the APK with a percentage, checks it against the `Rivy.apk.sha256`
+asset and hands it to `PackageInstaller`. Debug builds only report. Code:
+`feature/settings/.../update/` (Updater, UpdateViewModel, UpdateReceiver),
+receiver and `REQUEST_INSTALL_PACKAGES` in the app manifest.
+
 ## Building
 
 CI (`.github/workflows/apk.yml`) builds on every push to `main`, `develop` or
@@ -111,8 +131,9 @@ APK from the run. No local builds; on the owner's laptop they were slower than
 CI. The owner installs APKs on the phone. Never run builds or `adb install`.
 
 A push whose head commit message contains `[release]` also publishes the APK
-as a GitHub Release (tag `v<date>-<count>`). Other pushes only build. A
-manual run with the `release` input does the same.
+as a GitHub Release (tag `v<date>-<count>`) with `Rivy.apk` and
+`Rivy.apk.sha256`. Other pushes only build. A manual run with the `release`
+input does the same; its optional `notes` input replaces the generated notes.
 
 The version label is set from git: name = date of the last commit, code =
 number of commits. CI checks out the full history (`fetch-depth: 0`) for
