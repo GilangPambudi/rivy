@@ -8,6 +8,7 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -16,9 +17,7 @@ import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.ripple.rememberRipple
 import androidx.compose.runtime.mutableStateMapOf
@@ -344,6 +343,12 @@ fun BoxWithConstraintsScope.BottomBar(
 private val PILL_HEIGHT = 76.dp
 private val PILL_MARGIN = 16.dp
 
+/**
+ * Pill navbar used by every pill style ("Pill", "Pill + label", "Pill
+ * center"). Each tab owns an equal slot and the active indicator fills the
+ * whole slot (bar height minus the 6 dp inset), covering icon and label. The
+ * indicator keeps its size and only slides with the pager swipe.
+ */
 @Composable
 private fun PillBar(
     style: NavStyle,
@@ -353,7 +358,6 @@ private fun PillBar(
     selectTab: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val wideIndicator = style == NavStyle.PILL_LABEL
     val slots = remember(tabs, style) { mutableStateMapOf<Int, Rect>() }
     var origin by remember { mutableStateOf(Offset.Zero) }
     val position = if (tabs.contains(current)) {
@@ -370,6 +374,7 @@ private fun PillBar(
             .shadow(8.dp, CircleShape)
             .clip(CircleShape)
             .background(UI.colors.pure)
+            .border(1.dp, UI.colors.medium.copy(alpha = 0.65f), CircleShape)
             .clickableNoIndication(rememberInteractionSource()) {
                 // consume click
             }
@@ -398,8 +403,8 @@ private fun PillBar(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(if (wideIndicator) PaddingValues(6.dp) else PaddingValues(horizontal = 8.dp)),
-            horizontalArrangement = if (wideIndicator) Arrangement.spacedBy(4.dp) else Arrangement.SpaceAround,
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEachIndexed { index, tab ->
@@ -407,11 +412,12 @@ private fun PillBar(
                     Spacer(Modifier.width(FAB_BUTTON_SIZE))
                 }
                 PillTab(
-                    modifier = if (wideIndicator) Modifier.weight(1f).fillMaxHeight() else Modifier,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                     tab = tab,
                     selected = index == position.roundToInt(),
-                    wideIndicator = wideIndicator,
-                    onIndicatorPlaced = { slots[index] = it },
+                    onSlotPlaced = { slots[index] = it },
                 ) {
                     selectTab(tab)
                 }
@@ -424,8 +430,7 @@ private fun PillBar(
 private fun PillTab(
     tab: MainTab,
     selected: Boolean,
-    wideIndicator: Boolean,
-    onIndicatorPlaced: (Rect) -> Unit,
+    onSlotPlaced: (Rect) -> Unit,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -435,44 +440,32 @@ private fun PillTab(
         MainTab.REPORTS -> Triple(R.drawable.ic_statistics_s, R.string.reports, 38.dp)
         MainTab.SETTINGS -> Triple(R.drawable.ic_settings, R.string.settings, 31.dp)
     }
-    val tint = if (selected) UI.colors.primary else UI.colors.gray
+    // Icon and label share one colour: the indicator's own colour when
+    // active, gray otherwise.
+    val contentColor = if (selected) UI.colors.primary else UI.colors.gray
     val interaction = remember { MutableInteractionSource() }
-    val ripple = rememberRipple()
     Column(
         modifier = modifier
-            .thenIf(wideIndicator) {
-                onGloballyPositioned { onIndicatorPlaced(it.boundsInRoot()) }
-                    .clip(CircleShape)
-                    .indication(interaction, ripple)
-            }
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(
-                start = if (wideIndicator) 4.dp else 2.dp,
-                end = if (wideIndicator) 4.dp else 2.dp,
-                top = if (wideIndicator) 5.dp else 6.dp,
-                bottom = if (wideIndicator) 0.dp else 6.dp,
+            .onGloballyPositioned { onSlotPlaced(it.boundsInRoot()) }
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = rememberRipple(bounded = true),
+                onClick = onClick,
             )
+            .padding(start = 4.dp, end = 4.dp, top = 5.dp)
             .testTag("pill_tab_${tab.name.lowercase()}"),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (wideIndicator) 2.dp else 4.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
         Box(
-            modifier = Modifier
-                .size(
-                    width = if (wideIndicator) 24.dp else 64.dp,
-                    height = if (wideIndicator) 24.dp else 32.dp,
-                )
-                .thenIf(!wideIndicator) {
-                    onGloballyPositioned { onIndicatorPlaced(it.boundsInRoot()) }
-                        .clip(CircleShape)
-                        .indication(interaction, ripple)
-                },
+            modifier = Modifier.size(24.dp),
             contentAlignment = Alignment.Center,
         ) {
             IvyIcon(
                 modifier = Modifier.requiredSize(iconSize),
                 icon = icon,
-                tint = tint,
+                tint = contentColor,
             )
         }
         Text(
@@ -482,12 +475,8 @@ private fun PillTab(
                 lineHeight = 14.sp,
                 lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
             ).style(
-                fontWeight = FontWeight.Bold,
-                color = when {
-                    selected && wideIndicator -> UI.colors.primary
-                    selected -> UI.colors.pureInverse
-                    else -> UI.colors.gray
-                },
+                fontWeight = FontWeight.Medium,
+                color = contentColor,
             ),
             maxLines = 1,
         )
