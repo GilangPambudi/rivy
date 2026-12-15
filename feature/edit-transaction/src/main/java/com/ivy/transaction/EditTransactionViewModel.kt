@@ -762,7 +762,15 @@ class EditTransactionViewModel @Inject constructor(
             }
 
             bankNotifId?.let {
-                bankNotifs.resolved(it, category?.id?.value, title)
+                bankNotifs.resolved(
+                    id = it,
+                    categoryId = category?.id?.value,
+                    title = title,
+                    type = transactionType.name,
+                    amount = amount,
+                    accountId = account?.id,
+                    toAccountId = toAccount?.id,
+                )
                 bankNotifId = null
             }
 

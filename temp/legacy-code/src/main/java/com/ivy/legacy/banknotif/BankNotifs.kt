@@ -15,6 +15,7 @@ import com.ivy.base.time.TimeConverter
 import com.ivy.data.model.Expense
 import com.ivy.data.model.Income
 import com.ivy.data.model.AccountId
+import com.ivy.data.model.CategoryId
 import com.ivy.data.repository.AccountRepository
 import com.ivy.data.repository.CategoryRepository
 import com.ivy.data.repository.TransactionRepository
@@ -84,6 +85,7 @@ class BankNotifs @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val timeConverter: TimeConverter,
     private val notificationService: NotificationService,
+    private val log: BankNotifLog,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -182,24 +184,45 @@ class BankNotifs @Inject constructor(
             .sortedBy { it.second.lowercase() }
     }
 
+    /** Apps whose notifications the listener log may record: the linked banks and Gmail. */
+    fun watches(pkg: String): Boolean =
+        pkg == GMAIL_PKG || _state.value.apps.any { it.pkg == pkg }
+
+    fun logListener(event: String) {
+        val current = _state.value
+        log.log(event) {
+            put("enabled", current.enabled)
+            put("access", hasAccess())
+            put("apps", JSONArray(current.apps.map { it.pkg }))
+            put("pending", current.items.size)
+        }
+    }
+
     @Synchronized
     fun onNotification(pkg: String, text: String, time: Long) {
         val current = _state.value
-        if (!current.enabled) return
-        if (pkg == GMAIL_PKG && current.gmail) {
-            enrichFromEmail(text, time)
+        fun drop(reason: String, extra: JSONObject.() -> Unit = {}) = log.log("dropped") {
+            put("pkg", pkg)
+            put("post_time", time)
+            put("reason", reason)
+            extra()
+        }
+        if (!current.enabled) return drop("disabled")
+        if (pkg == GMAIL_PKG) {
+            if (current.gmail) enrichFromEmail(text, time) else drop("gmail_off")
             return
         }
         val app = current.apps.find { it.pkg == pkg } ?: return
         val key = "$pkg|$time|${text.hashCode()}"
-        if (key in seen) return
+        if (key in seen) return drop("already_seen")
         seen.addLast(key)
         while (seen.size > SEEN_LIMIT) seen.removeFirst()
         sharedPrefs.putString(KEY_SEEN, JSONArray(seen.toList()).toString())
-        if (current.items.any { it.pkg == pkg && it.text == text && kotlin.math.abs(it.time - time) < DUPLICATE_MS }) {
-            return
-        }
-        val parsed = BankNotifParser.parse(text) ?: return
+        current.items.firstOrNull {
+            it.pkg == pkg && it.text == text && kotlin.math.abs(it.time - time) < DUPLICATE_MS
+        }?.let { return drop("duplicate_of") { put("suggestion", it.id) } }
+        val parsed = BankNotifParser.parse(text)
+            ?: return drop("no_amount") { put("explain", BankNotifParser.explain(text)) }
         val item = BankNotif(
             id = UUID.randomUUID().toString(),
             pkg = pkg,
@@ -211,24 +234,60 @@ class BankNotifs @Inject constructor(
             time = time,
         )
         writeItems((listOf(item) + current.items).take(ITEMS_LIMIT))
-        refreshTitle(item.id)
+        log.log("suggestion") {
+            put("suggestion", item.id)
+            put("pkg", pkg)
+            put("app", app.name)
+            put("post_time", time)
+            put("account", app.accountId?.toString().orEmpty())
+            put("amount", parsed.amount)
+            put("income", parsed.income)
+            put("party", parsed.party.orEmpty())
+            put("merchant_key", BankNotifGuess.merchantKey(parsed.party).orEmpty())
+            put("explain", BankNotifParser.explain(text))
+            put("text", text)
+        }
+        refreshTitle(item.id, reason = "new")
     }
 
     private fun enrichFromEmail(text: String, time: Long) {
-        val parsed = BankNotifParser.parse(text) ?: return
-        val merchant = parsed.party ?: return
+        val parsed = BankNotifParser.parse(text)
+        val merchant = parsed?.party
         val items = _state.value.items
-        val target = items.firstOrNull {
-            it.merchant == null && it.amount == parsed.amount && kotlin.math.abs(it.time - time) < EMAIL_MATCH_MS
-        } ?: return
+        val target = if (parsed == null || merchant == null) {
+            null
+        } else {
+            items.firstOrNull {
+                it.merchant == null && it.amount == parsed.amount &&
+                    kotlin.math.abs(it.time - time) < EMAIL_MATCH_MS
+            }
+        }
+        log.log("gmail") {
+            put("post_time", time)
+            put("amount", parsed?.amount ?: JSONObject.NULL)
+            put("merchant", merchant.orEmpty())
+            put("matched", target?.id.orEmpty())
+            put(
+                "result",
+                when {
+                    parsed == null -> "no_amount"
+                    merchant == null -> "no_merchant"
+                    target == null -> "no_matching_suggestion"
+                    else -> "merchant_added"
+                }
+            )
+            put("explain", BankNotifParser.explain(text))
+            put("text", text)
+        }
+        target ?: return
         writeItems(items.map { if (it.id == target.id) it.copy(merchant = merchant) else it })
-        refreshTitle(target.id)
+        refreshTitle(target.id, reason = "gmail")
     }
 
-    private fun refreshTitle(id: String) {
+    private fun refreshTitle(id: String, reason: String = "start") {
         scope.launch {
             val item = _state.value.items.find { it.id == id } ?: return@launch
-            val title = runCatching { guess(item).title }.getOrNull() ?: return@launch
+            val title = runCatching { guess(item, reason).title }.getOrNull() ?: return@launch
             updateItem(id) { it.copy(title = title) }
         }
     }
@@ -241,7 +300,7 @@ class BankNotifs @Inject constructor(
     private fun accountOf(item: BankNotif): UUID? =
         _state.value.apps.find { it.pkg == item.pkg }?.accountId
 
-    private suspend fun guess(item: BankNotif): BankNotifGuess.Guess {
+    private suspend fun guess(item: BankNotif, reason: String): BankNotifGuess.Guess {
         val now = Instant.now()
         val history = transactionRepository.findAllBetween(
             startDate = now.minus(Duration.ofDays(HISTORY_DAYS)),
@@ -261,31 +320,67 @@ class BankNotifs @Inject constructor(
                 time = with(timeConverter) { trn.time.toLocalDateTime() },
             )
         }
-        return BankNotifGuess.guess(
+        val learned = readLearned()
+        val time = with(timeConverter) { Instant.ofEpochMilli(item.time).toLocalDateTime() }
+        val merchantKey = BankNotifGuess.merchantKey(item.source)
+        val (guess, step) = BankNotifGuess.guessWithStep(
             merchant = item.source,
             accountId = accountOf(item),
             income = item.income,
-            time = with(timeConverter) { Instant.ofEpochMilli(item.time).toLocalDateTime() },
+            time = time,
             history = history,
-            learned = readLearned(),
+            learned = learned,
         )
+        val guessCategoryName = categoryName(guess.categoryId)
+        log.log("guess") {
+            put("suggestion", item.id)
+            put("reason", reason)
+            put("source", item.source.orEmpty())
+            put("merchant_key", merchantKey.orEmpty())
+            put("slot", BankNotifGuess.slot(time.toLocalTime()).name)
+            put("history_size", history.size)
+            put("learned_keys_for_merchant", merchantKey?.let { key ->
+                JSONArray(learned.keys.filter { it.startsWith("$key|") })
+            } ?: JSONArray())
+            put("step", step)
+            put("title", guess.title.orEmpty())
+            put("category", guess.categoryId?.toString().orEmpty())
+            put("category_name", guessCategoryName)
+        }
+        return guess
     }
+
+    private suspend fun categoryName(id: UUID?): String = id?.let {
+        runCatching { categoryRepository.findById(CategoryId(it))?.name?.value }.getOrNull()
+    }.orEmpty()
+
+    private suspend fun accountName(id: UUID?): String = id?.let {
+        runCatching { accountRepository.findById(AccountId(it))?.name?.value }.getOrNull()
+    }.orEmpty()
 
     @Synchronized
     fun skip(id: String) {
+        removeItem(id)
+        log.log("skipped") { put("suggestion", id) }
+    }
+
+    @Synchronized
+    private fun removeItem(id: String) {
         writeItems(_state.value.items.filterNot { it.id == id })
     }
 
     @Synchronized
     fun skipAll() {
+        val ids = _state.value.items.map { it.id }
         writeItems(emptyList())
+        log.log("skipped_all") { put("suggestions", JSONArray(ids)) }
     }
 
     suspend fun editScreen(id: String): EditTransactionScreen? {
         val item = _state.value.items.find { it.id == id } ?: return null
         val accountId = accountOf(item)
             ?.takeIf { accountRepository.findById(AccountId(it)) != null }
-        val guess = runCatching { guess(item) }.getOrNull()
+        val guess = runCatching { guess(item, reason = "open") }.getOrNull()
         val categories = categoryRepository.findAll()
         val oldRemembered = item.source?.let { readCategories()[it.lowercase()] }
             ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
@@ -293,6 +388,27 @@ class BankNotifs @Inject constructor(
         val categoryId = listOfNotNull(guess?.categoryId, oldRemembered, byName)
             .firstOrNull { id -> categories.any { it.id.value == id } }
         val title = guess?.title ?: item.label
+        val prefillAccountName = accountName(accountId)
+        val prefillCategoryName = categoryName(categoryId)
+        log.log("opened") {
+            put("suggestion", item.id)
+            put("prefill_type", if (item.income) "INCOME" else "EXPENSE")
+            put("prefill_account", accountId?.toString().orEmpty())
+            put("prefill_account_name", prefillAccountName)
+            put("prefill_title", title.orEmpty())
+            put("prefill_category", categoryId?.toString().orEmpty())
+            put("prefill_category_name", prefillCategoryName)
+            put(
+                "category_from",
+                when (categoryId) {
+                    null -> "none"
+                    guess?.categoryId -> "guess"
+                    oldRemembered -> "old_remembered"
+                    else -> "category_named_like_party"
+                }
+            )
+            put("amount", item.amount)
+        }
         return EditTransactionScreen(
             initialTransactionId = null,
             type = if (item.income) TransactionType.INCOME else TransactionType.EXPENSE,
@@ -306,9 +422,45 @@ class BankNotifs @Inject constructor(
         )
     }
 
+    /** The owner saved the suggestion; [type], [amount] and the accounts are only for the log. */
+    @Suppress("LongParameterList")
+    fun resolved(
+        id: String,
+        categoryId: UUID?,
+        title: String?,
+        type: String? = null,
+        amount: Double? = null,
+        accountId: UUID? = null,
+        toAccountId: UUID? = null,
+    ) {
+        val item = _state.value.items.find { it.id == id }
+        scope.launch {
+            val savedCategory = categoryName(categoryId)
+            val savedAccount = accountName(accountId)
+            val savedToAccount = accountName(toAccountId)
+            log.log("saved") {
+                put("suggestion", id)
+                put("found", item != null)
+                put("suggested_type", item?.let { if (it.income) "INCOME" else "EXPENSE" }.orEmpty())
+                put("suggested_title", item?.title.orEmpty())
+                put("suggested_amount", item?.amount ?: JSONObject.NULL)
+                put("type", type.orEmpty())
+                put("title", title.orEmpty())
+                put("category", categoryId?.toString().orEmpty())
+                put("category_name", savedCategory)
+                put("amount", amount ?: JSONObject.NULL)
+                put("account", accountId?.toString().orEmpty())
+                put("account_name", savedAccount)
+                put("to_account", toAccountId?.toString().orEmpty())
+                put("to_account_name", savedToAccount)
+            }
+        }
+        saveLearned(id, item, categoryId, title)
+    }
+
     @Synchronized
-    fun resolved(id: String, categoryId: UUID?, title: String?) {
-        val item = _state.value.items.find { it.id == id } ?: return
+    private fun saveLearned(id: String, item: BankNotif?, categoryId: UUID?, title: String?) {
+        item ?: return
         val time = with(timeConverter) { Instant.ofEpochMilli(item.time).toLocalDateTime() }
         val key = BankNotifGuess.learnedKey(
             merchantKey = BankNotifGuess.merchantKey(item.source),
@@ -325,7 +477,7 @@ class BankNotifs @Inject constructor(
             )
             sharedPrefs.putString(KEY_LEARNED, learned.toString())
         }
-        skip(id)
+        removeItem(id)
     }
 
     private fun readLearned(): Map<String, BankNotifGuess.Learned> = runCatching {

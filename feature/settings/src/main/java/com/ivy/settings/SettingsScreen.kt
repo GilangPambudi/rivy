@@ -84,6 +84,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
 import com.ivy.legacy.data.model.MainTab
+import com.ivy.legacy.banknotif.BankNotifLogState
 import com.ivy.legacy.driveexport.DriveExportState
 import com.ivy.legacy.rivyui.NavStyle
 import java.time.ZoneId
@@ -130,6 +131,7 @@ fun BoxWithConstraintsScope.SettingsScreen() {
         driveSetupStep = uiState.driveSetupStep,
         rivyUi = uiState.rivyUi,
         driveState = uiState.driveState,
+        listenerLog = uiState.listenerLog,
         onRivyUiEvent = viewModel::onEvent,
         bankNotifVm = screenScopedViewModel(),
         updateVm = screenScopedViewModel(),
@@ -222,6 +224,7 @@ private fun BoxWithConstraintsScope.UI(
     onCloseDriveSetup: () -> Unit = {},
     rivyUi: RivyUiState? = null,
     driveState: DriveExportState? = null,
+    listenerLog: BankNotifLogState? = null,
     onRivyUiEvent: (SettingsEvent) -> Unit = {},
     bankNotifVm: BankNotifSettingsViewModel? = null,
     updateVm: UpdateViewModel? = null,
@@ -337,6 +340,12 @@ private fun BoxWithConstraintsScope.UI(
 
             if (driveState != null) {
                 DriveBackup(state = driveState, onEvent = onRivyUiEvent)
+
+                Spacer(Modifier.height(12.dp))
+            }
+
+            if (listenerLog != null) {
+                ListenerLog(state = listenerLog, onEvent = onRivyUiEvent)
 
                 Spacer(Modifier.height(12.dp))
             }
@@ -972,6 +981,28 @@ private fun DriveBackup(
         ) {
             onEvent(SettingsEvent.DisconnectDriveBackup)
         }
+    }
+}
+
+@Composable
+private fun ListenerLog(
+    state: BankNotifLogState,
+    onEvent: (SettingsEvent) -> Unit,
+) {
+    val since = state.since?.let {
+        DateTimeFormatter.ofPattern("d MMM yyyy, HH.mm").format(it.atZone(ZoneId.systemDefault()))
+    }
+    SettingsDefaultButton(
+        icon = R.drawable.ic_vue_main_notification,
+        text = stringResource(R.string.listener_log),
+        iconPadding = 11.dp,
+        description = if (state.entries == 0 || since == null) {
+            stringResource(R.string.listener_log_empty)
+        } else {
+            stringResource(R.string.listener_log_entries, state.entries, since)
+        },
+    ) {
+        onEvent(SettingsEvent.ExportListenerLog)
     }
 }
 
