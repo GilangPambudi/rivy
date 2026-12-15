@@ -60,6 +60,24 @@ object BankNotifParser {
         return Parsed(amount = amount, income = income, party = party(text, match.range.last + 1))
     }
 
+    /**
+     * The reasons behind [parse], for the listener log only: which words made
+     * it income or expense and which rule found the name. Changes nothing.
+     */
+    fun explain(text: String): org.json.JSONObject {
+        val lower = text.lowercase()
+        val match = AMOUNT.find(text)
+        val known = KNOWN.indexOfFirst { regex ->
+            regex.find(text)?.groupValues?.get(1)?.let(::cleanParty) != null
+        }
+        return org.json.JSONObject()
+            .put("amount_raw", match?.value.orEmpty())
+            .put("all_amounts", org.json.JSONArray(AMOUNT.findAll(text).map { it.value }.toList()))
+            .put("expense_words", org.json.JSONArray(EXPENSE_WORDS.filter { it in lower }))
+            .put("income_words", org.json.JSONArray(INCOME_WORDS.filter { it in lower }))
+            .put("party_rule", if (known >= 0) "known_$known" else "generic")
+    }
+
     fun party(text: String, afterAmount: Int = 0): String? {
         KNOWN.forEach { regex ->
             regex.find(text)?.groupValues?.get(1)?.let(::cleanParty)?.let { return it }

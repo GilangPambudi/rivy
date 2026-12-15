@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -26,6 +27,7 @@ import com.ivy.domain.usecase.exchange.SyncExchangeRatesUseCase
 import com.ivy.frp.monad.Res
 import com.ivy.legacy.IvyWalletCtx
 import com.ivy.legacy.LogoutLogic
+import com.ivy.legacy.banknotif.BankNotifLog
 import com.ivy.legacy.driveexport.DriveExport
 import com.ivy.legacy.rivyui.RivyUi
 import com.ivy.legacy.domain.action.settings.UpdateSettingsAct
@@ -34,6 +36,7 @@ import com.ivy.legacy.utils.ioThread
 import com.ivy.legacy.utils.timeNowUTC
 import com.ivy.legacy.utils.uiThread
 import com.ivy.ui.ComposeViewModel
+import com.ivy.ui.R
 import com.ivy.wallet.domain.action.global.StartDayOfMonthAct
 import com.ivy.wallet.domain.action.global.UpdateStartDayOfMonthAct
 import com.ivy.wallet.domain.action.settings.SettingsAct
@@ -42,6 +45,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
@@ -64,6 +68,7 @@ class SettingsViewModel @Inject constructor(
     private val exportCsvUseCase: ExportCsvUseCase,
     private val driveExport: DriveExport,
     private val rivyUi: RivyUi,
+    private val bankNotifLog: BankNotifLog,
     @ApplicationContext private val context: Context
 ) : ComposeViewModel<SettingsState, SettingsEvent>() {
 
@@ -104,6 +109,7 @@ class SettingsViewModel @Inject constructor(
             driveSetupStep = driveSetupStep.intValue,
             rivyUi = rivyUi.state.collectAsState().value,
             driveState = driveExport.state.collectAsState().value,
+            listenerLog = bankNotifLog.state.collectAsState().value,
         )
     }
 
@@ -131,6 +137,28 @@ class SettingsViewModel @Inject constructor(
                     .format(lastSuccess.atZone(ZoneId.systemDefault()))
             )
             else -> DriveExportStatus.Pending
+        }
+    }
+
+    private fun exportListenerLog() {
+        ivyContext.createNewFile(bankNotifLog.exportFileName()) { uri ->
+            viewModelScope.launch(Dispatchers.IO) {
+                val result = bankNotifLog.exportTo(uri)
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        if (result.isSuccess) {
+                            context.getString(R.string.listener_log_exported)
+                        } else {
+                            context.getString(
+                                R.string.listener_log_export_failed,
+                                result.exceptionOrNull()?.message.orEmpty()
+                            )
+                        },
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         }
     }
 
@@ -323,6 +351,7 @@ class SettingsViewModel @Inject constructor(
             }
             SettingsEvent.DisconnectDriveExport -> disconnectDriveExport()
             is SettingsEvent.SetDriveShowStatus -> driveExport.setShowStatus(event.show)
+            SettingsEvent.ExportListenerLog -> exportListenerLog()
         }
     }
 

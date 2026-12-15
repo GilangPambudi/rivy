@@ -1,6 +1,7 @@
 package com.ivy.settings
 
 import com.ivy.base.legacy.Theme
+import com.ivy.legacy.banknotif.BankNotifLogState
 import com.ivy.legacy.driveexport.DriveExportState
 import com.ivy.legacy.rivyui.RivyUiState
 
@@ -22,6 +23,7 @@ data class SettingsState(
     val driveSetupStep: Int,
     val rivyUi: RivyUiState,
     val driveState: DriveExportState,
+    val listenerLog: BankNotifLogState = BankNotifLogState(),
 )
 
 sealed interface DriveExportStatus {

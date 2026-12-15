@@ -83,12 +83,24 @@ object BankNotifGuess {
         time: LocalDateTime,
         history: List<Past>,
         learned: Map<String, Learned>,
-    ): Guess {
+    ): Guess = guessWithStep(merchant, accountId, income, time, history, learned).first
+
+    /** Same as [guess], plus the name of the step that produced it, for the listener log. */
+    @Suppress("LongParameterList")
+    fun guessWithStep(
+        merchant: String?,
+        accountId: UUID?,
+        income: Boolean,
+        time: LocalDateTime,
+        history: List<Past>,
+        learned: Map<String, Learned>,
+    ): Pair<Guess, String> {
         val key = merchantKey(merchant)
         val slot = slot(time.toLocalTime())
 
         learned[learnedKey(key, accountId, slot)]?.let {
-            return Guess(it.title?.let { t -> mealFor(t, time.toLocalTime()) }, it.categoryId)
+            val step = if (key == null) "learned_account_slot" else "learned_merchant_slot"
+            return Guess(it.title?.let { t -> mealFor(t, time.toLocalTime()) }, it.categoryId) to step
         }
 
         if (key != null) {
@@ -96,23 +108,25 @@ object BankNotifGuess {
                 .filter { it.key.startsWith("$key|") }
                 .mapNotNull { it.value.title?.let { t -> t to it.value.categoryId } }
                 .firstOrNull { (t, _) -> MEALS.any { t.startsWith("$it - ") } }
-                ?.let { (t, category) -> return Guess(mealFor(t, time.toLocalTime()), category) }
+                ?.let { (t, category) ->
+                    return Guess(mealFor(t, time.toLocalTime()), category) to "learned_merchant_meal"
+                }
         }
 
         val pool = history.filter { it.income == income && it.title.isNotBlank() }
 
         if (key != null) {
-            byName(key, pool, slot)?.let { return it.withMeal(time.toLocalTime()) }
+            byName(key, pool, slot)?.let { return it.withMeal(time.toLocalTime()) to "history_name" }
             habit(accountId, time, pool, minCount = STRICT_COUNT, minShare = STRICT_SHARE)
-                ?.let { return it.withMeal(time.toLocalTime()) }
+                ?.let { return it.withMeal(time.toLocalTime()) to "habit_strict" }
             val categoryOnly = learned.entries
                 .firstOrNull { it.key.startsWith("$key|") }?.value?.categoryId
-            return Guess(tidyName(key), categoryOnly)
+            return Guess(tidyName(key), categoryOnly) to "merchant_name"
         }
 
         habit(accountId, time, pool, minCount = HABIT_COUNT, minShare = HABIT_SHARE)
-            ?.let { return it.withMeal(time.toLocalTime()) }
-        return Guess(null, null)
+            ?.let { return it.withMeal(time.toLocalTime()) to "habit" }
+        return Guess(null, null) to "none"
     }
 
     private fun byName(key: String, pool: List<Past>, slot: Slot): Guess? {

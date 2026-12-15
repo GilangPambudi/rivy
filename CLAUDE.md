@@ -109,6 +109,33 @@ from a file in this public repository. Code:
 `temp/legacy-code/.../banknotif/` (parser, store, listener service), Home in
 `feature/home/.../BankNotifUi.kt` and `BankNotifsScreen.kt`.
 
+## Listener log
+
+Settings, Import / Export, "Export listener log" saves a diary of the bank
+notification listener so the owner can hand it to Claude when studying wrong
+suggestions (started 2026-12-15, for one to two weeks of data). It lives only
+in the app's private storage (`files/bank-notif-log.jsonl`), runs whenever
+bank notifications are on, has no size limit or expiry, and is never synced
+or uploaded: the owner exports it by hand through the file picker
+(`rivy-listener-log-<date>.jsonl`). Raw text is kept unmasked on purpose; the
+file must never be committed. One JSON object per line with `at` (UTC),
+`local` and `event`:
+
+- `listener_connected` / `listener_disconnected`
+- `notification`: every field of a notification from a linked bank app or
+  Gmail (title, text, big text, sub text, lines, ...), `from` posted or
+  shade, and `skipped` when the listener ignored it
+- `dropped`: why a notification made no suggestion (`no_amount`,
+  `duplicate_of`, `already_seen`, `disabled`, `gmail_off`)
+- `suggestion`: the parse result plus `explain` (the expense and income words
+  found, which name rule matched)
+- `gmail`: the merchant search and whether it matched a suggestion
+- `guess`: which `BankNotifGuess` step produced the title and category
+- `opened`, `saved`, `skipped`, `skipped_all`: what was prefilled and what
+  the owner finally saved (type, title, category, amount, accounts)
+
+Code: `temp/legacy-code/.../banknotif/BankNotifLog.kt`.
+
 ## Update app
 
 Settings, Other, "Update app" shows the current version and checks

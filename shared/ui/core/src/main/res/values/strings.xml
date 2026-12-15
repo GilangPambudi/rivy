@@ -581,4 +581,9 @@
     <string name="update_debug">Version %1$s available. This is a debug build, so install it yourself.</string>
     <string name="update_failed">Could not update: %1$s. Tap to try again.</string>
     <string name="update_install_failed">Could not install the update</string>
+    <string name="listener_log">Export listener log</string>
+    <string name="listener_log_empty">Records what Rivy reads from bank notifications and how it turns them into suggestions. Nothing recorded yet.</string>
+    <string name="listener_log_entries">%1$d entries since %2$s. Tap to export.</string>
+    <string name="listener_log_exported">Listener log exported</string>
+    <string name="listener_log_export_failed">Could not export the listener log: %1$s</string>
 </resources>
