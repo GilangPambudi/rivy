@@ -35,5 +35,7 @@ sealed interface SettingsEvent {
     data object RunDriveExport : SettingsEvent
     data object DisconnectDriveExport : SettingsEvent
     data class SetDriveShowStatus(val show: Boolean) : SettingsEvent
-    data object ExportListenerLog : SettingsEvent
+    data object ConnectListenerLog : SettingsEvent
+    data object BackupListenerLog : SettingsEvent
+    data object DisconnectListenerLog : SettingsEvent
 }

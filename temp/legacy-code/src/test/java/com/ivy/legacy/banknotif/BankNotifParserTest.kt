@@ -70,6 +70,48 @@ class BankNotifParserTest {
     }
 
     @Test
+    fun bluQrisPush() {
+        BankNotifParser.parse("Transaksi di WARUNG CONTOH SUHAT, LWK Rp 14.000 berhasil") shouldBe
+            BankNotifParser.Parsed(14_000.0, income = false, party = "WARUNG CONTOH SUHAT, LWK")
+    }
+
+    @Test
+    fun bluQrisEmail() {
+        BankNotifParser.parse(
+            "Total\nRp14.000,00\nBudi Contoh\nbluAccount\nWARUNG CONTOH SUHAT, LWK\nMALANG\n" +
+                "Tipe Transaksi\nQRIS\nBiaya Termasuk PPN (Bila ada)"
+        ) shouldBe BankNotifParser.Parsed(14_000.0, income = false, party = "WARUNG CONTOH SUHAT, LWK")
+    }
+
+    @Test
+    fun bluIncomingIsIncome() {
+        BankNotifParser.parse("Hore! Ada dana masuk Rp 519.230 dari BUDI SANTOSO")?.income shouldBe true
+    }
+
+    @Test
+    fun wordsInsideOtherWordsDoNotCount() {
+        BankNotifParser.isIncome("Nama pengirim Budi, biaya termasuk PPN Rp 1.000") shouldBe false
+    }
+
+    @Test
+    fun jagoPocketWithdrawal() {
+        BankNotifParser.pocketMove(
+            "Kamu menarik Rp500.000 dari Kantong Tabungan Contoh. Butuh bantuan? Silakan Tanya Jago di 1500 746."
+        ) shouldBe BankNotifParser.PocketMove(from = "Tabungan Contoh", to = null)
+    }
+
+    @Test
+    fun jagoPocketToPocket() {
+        BankNotifParser.pocketMove("Kamu memindahkan Rp50.000 dari Kantong Utama ke Kantong Langganan.") shouldBe
+            BankNotifParser.PocketMove(from = "Utama", to = "Langganan")
+    }
+
+    @Test
+    fun noPocket() {
+        BankNotifParser.pocketMove("Kamu telah membayar Rp 15.000 ke SOTO PAK DI SAWOJAJAR, MLG.") shouldBe null
+    }
+
+    @Test
     fun noAmount() {
         BankNotifParser.parse("Ada promo menarik untukmu hari ini!") shouldBe null
     }

@@ -72,8 +72,13 @@ object BankNotifGuess {
     fun tidyName(key: String): String = key.lowercase().split(' ')
         .joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
 
-    fun learnedKey(merchantKey: String?, accountId: UUID?, slot: Slot): String =
-        "${merchantKey ?: "@${accountId ?: "-"}"}|$slot"
+    /** Money in gets its own keys ("...|in"), so a meal never becomes the title of incoming money. */
+    fun learnedKey(merchantKey: String?, accountId: UUID?, slot: Slot, income: Boolean = false): String =
+        "${merchantKey ?: "@${accountId ?: "-"}"}|$slot" + if (income) INCOME_SUFFIX else ""
+
+    private fun isIncomeKey(key: String) = key.endsWith(INCOME_SUFFIX)
+
+    private const val INCOME_SUFFIX = "|in"
 
     @Suppress("LongParameterList")
     fun guess(
@@ -98,13 +103,15 @@ object BankNotifGuess {
         val key = merchantKey(merchant)
         val slot = slot(time.toLocalTime())
 
-        learned[learnedKey(key, accountId, slot)]?.let {
+        val sameDirection = learned.filterKeys { isIncomeKey(it) == income }
+
+        sameDirection[learnedKey(key, accountId, slot, income)]?.let {
             val step = if (key == null) "learned_account_slot" else "learned_merchant_slot"
             return Guess(it.title?.let { t -> mealFor(t, time.toLocalTime()) }, it.categoryId) to step
         }
 
-        if (key != null) {
-            learned.entries
+        if (key != null && !income) {
+            sameDirection.entries
                 .filter { it.key.startsWith("$key|") }
                 .mapNotNull { it.value.title?.let { t -> t to it.value.categoryId } }
                 .firstOrNull { (t, _) -> MEALS.any { t.startsWith("$it - ") } }
@@ -119,7 +126,7 @@ object BankNotifGuess {
             byName(key, pool, slot)?.let { return it.withMeal(time.toLocalTime()) to "history_name" }
             habit(accountId, time, pool, minCount = STRICT_COUNT, minShare = STRICT_SHARE)
                 ?.let { return it.withMeal(time.toLocalTime()) to "habit_strict" }
-            val categoryOnly = learned.entries
+            val categoryOnly = sameDirection.entries
                 .firstOrNull { it.key.startsWith("$key|") }?.value?.categoryId
             return Guess(tidyName(key), categoryOnly) to "merchant_name"
         }

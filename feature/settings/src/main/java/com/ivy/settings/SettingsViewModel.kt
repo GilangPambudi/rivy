@@ -6,7 +6,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -45,7 +44,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
@@ -140,24 +138,10 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    private fun exportListenerLog() {
-        ivyContext.createNewFile(bankNotifLog.exportFileName()) { uri ->
+    private fun connectListenerLog() {
+        ivyContext.createNewFile(BankNotifLog.BACKUP_FILE_NAME) { uri ->
             viewModelScope.launch(Dispatchers.IO) {
-                val result = bankNotifLog.exportTo(uri)
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(
-                        context,
-                        if (result.isSuccess) {
-                            context.getString(R.string.listener_log_exported)
-                        } else {
-                            context.getString(
-                                R.string.listener_log_export_failed,
-                                result.exceptionOrNull()?.message.orEmpty()
-                            )
-                        },
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
+                runCatching { bankNotifLog.connectBackup(uri) }
             }
         }
     }
@@ -351,7 +335,9 @@ class SettingsViewModel @Inject constructor(
             }
             SettingsEvent.DisconnectDriveExport -> disconnectDriveExport()
             is SettingsEvent.SetDriveShowStatus -> driveExport.setShowStatus(event.show)
-            SettingsEvent.ExportListenerLog -> exportListenerLog()
+            SettingsEvent.ConnectListenerLog -> connectListenerLog()
+            SettingsEvent.BackupListenerLog -> bankNotifLog.backupNow()
+            SettingsEvent.DisconnectListenerLog -> bankNotifLog.disconnectBackup()
         }
     }
 

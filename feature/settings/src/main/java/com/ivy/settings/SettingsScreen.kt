@@ -989,20 +989,41 @@ private fun ListenerLog(
     state: BankNotifLogState,
     onEvent: (SettingsEvent) -> Unit,
 ) {
-    val since = state.since?.let {
-        DateTimeFormatter.ofPattern("d MMM yyyy, HH.mm").format(it.atZone(ZoneId.systemDefault()))
+    val format = DateTimeFormatter.ofPattern("d MMM yyyy, HH.mm")
+    val since = state.since?.let { format.format(it.atZone(ZoneId.systemDefault())) }
+    val last = state.backupLastSuccess?.let { format.format(it.atZone(ZoneId.systemDefault())) }
+    val entries = if (state.entries == 0 || since == null) {
+        stringResource(R.string.listener_log_empty)
+    } else {
+        stringResource(R.string.listener_log_entries, state.entries, since)
+    }
+    val description = when {
+        !state.backupConnected -> entries + " " + stringResource(R.string.listener_log_not_connected)
+        state.backupLastError != null ->
+            stringResource(R.string.drive_export_failed, state.backupLastError.orEmpty())
+        last != null -> entries + " " + stringResource(R.string.listener_log_backed_up, last)
+        else -> stringResource(R.string.drive_export_pending)
     }
     SettingsDefaultButton(
         icon = R.drawable.ic_vue_main_notification,
         text = stringResource(R.string.listener_log),
         iconPadding = 11.dp,
-        description = if (state.entries == 0 || since == null) {
-            stringResource(R.string.listener_log_empty)
-        } else {
-            stringResource(R.string.listener_log_entries, state.entries, since)
-        },
+        description = description,
     ) {
-        onEvent(SettingsEvent.ExportListenerLog)
+        onEvent(
+            if (state.backupConnected) SettingsEvent.BackupListenerLog else SettingsEvent.ConnectListenerLog
+        )
+    }
+
+    if (state.backupConnected) {
+        Spacer(Modifier.height(12.dp))
+
+        SettingsDefaultButton(
+            icon = R.drawable.ic_delete,
+            text = stringResource(R.string.listener_log_disconnect),
+        ) {
+            onEvent(SettingsEvent.DisconnectListenerLog)
+        }
     }
 }
 
