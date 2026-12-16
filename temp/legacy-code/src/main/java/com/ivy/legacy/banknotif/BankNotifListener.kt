@@ -54,9 +54,16 @@ class BankNotifListener : NotificationListenerService() {
             text.isNullOrEmpty() -> "no_text"
             else -> null
         }
-        if (watched) logRaw(sbn, from, skip)
+        // Gmail is logged only for emails with an amount: the rest is noise and sign-in codes.
+        val worthLogging = watched &&
+            (sbn.packageName != GMAIL_PKG || (text != null && BankNotifParser.parse(text) != null))
+        if (worthLogging) logRaw(sbn, from, skip)
         if (skip != null || text == null) return
         runCatching { bankNotifs.onNotification(pkg = sbn.packageName, text = text, time = sbn.postTime) }
+    }
+
+    private companion object {
+        const val GMAIL_PKG = "com.google.android.gm"
     }
 
     /** Everything the notification carries, so the log shows what parsing never saw. */

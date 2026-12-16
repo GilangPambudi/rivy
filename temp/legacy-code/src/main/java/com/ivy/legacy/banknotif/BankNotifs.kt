@@ -57,6 +57,12 @@ data class BankNotif(
     val time: Long,
     val merchant: String? = null,
     val title: String? = null,
+    /** Money moved between the owner's own accounts: a Jago pocket move or a paired transfer. */
+    val transfer: Boolean = false,
+    val fromAccount: String? = null,
+    val toAccount: String? = null,
+    val fromPocket: String? = null,
+    val toPocket: String? = null,
 ) {
     /** The name from the bank: the Gmail merchant when found, else the notification's own. */
     val source: String? get() = merchant ?: party
@@ -223,6 +229,9 @@ class BankNotifs @Inject constructor(
         }?.let { return drop("duplicate_of") { put("suggestion", it.id) } }
         val parsed = BankNotifParser.parse(text)
             ?: return drop("no_amount") { put("explain", BankNotifParser.explain(text)) }
+        val linked = app.accountId?.toString()
+        val pocket = BankNotifParser.pocketMove(text)
+        val self = pocket == null && isSelf(parsed.party)
         val item = BankNotif(
             id = UUID.randomUUID().toString(),
             pkg = pkg,
@@ -232,7 +241,41 @@ class BankNotifs @Inject constructor(
             party = parsed.party,
             text = text,
             time = time,
+            transfer = pocket != null || self,
+            // A pocket move names the other pocket; the main pocket is the linked account.
+            fromAccount = when {
+                pocket != null -> linked.takeIf { pocket.from == null }
+                self && !parsed.income -> linked
+                else -> null
+            },
+            toAccount = when {
+                pocket != null -> linked.takeIf { pocket.to == null }
+                self && parsed.income -> linked
+                else -> null
+            },
+            fromPocket = pocket?.from,
+            toPocket = pocket?.to,
         )
+        if (pocket == null) {
+            pairedWith(item, linked, current.items)?.let { (other, merged) ->
+                writeItems(current.items.map { if (it.id == other.id) merged else it })
+                rememberSelf(item.party, other.party)
+                log.log("paired") {
+                    put("suggestion", other.id)
+                    put("pkg", pkg)
+                    put("post_time", time)
+                    put("amount", parsed.amount)
+                    put("income", parsed.income)
+                    put("party", parsed.party.orEmpty())
+                    put("from_account", merged.fromAccount.orEmpty())
+                    put("to_account", merged.toAccount.orEmpty())
+                    put("explain", BankNotifParser.explain(text))
+                    put("text", text)
+                }
+                refreshTitle(other.id, reason = "paired")
+                return
+            }
+        }
         writeItems((listOf(item) + current.items).take(ITEMS_LIMIT))
         log.log("suggestion") {
             put("suggestion", item.id)
@@ -242,12 +285,85 @@ class BankNotifs @Inject constructor(
             put("account", app.accountId?.toString().orEmpty())
             put("amount", parsed.amount)
             put("income", parsed.income)
+            put("transfer", item.transfer)
+            put("self", self)
             put("party", parsed.party.orEmpty())
             put("merchant_key", BankNotifGuess.merchantKey(parsed.party).orEmpty())
             put("explain", BankNotifParser.explain(text))
             put("text", text)
         }
         refreshTitle(item.id, reason = "new")
+    }
+
+    /**
+     * The other half of a transfer between two linked accounts: same amount, the
+     * opposite direction, another app, within [PAIR_MS]. Returns that waiting
+     * suggestion and what it becomes, one Transfer from the paying account to
+     * the receiving one.
+     */
+    private fun pairedWith(
+        item: BankNotif,
+        linked: String?,
+        items: List<BankNotif>,
+    ): Pair<BankNotif, BankNotif>? {
+        val other = items.firstOrNull { o ->
+            o.pkg != item.pkg && o.amount == item.amount &&
+                kotlin.math.abs(o.time - item.time) <= PAIR_MS &&
+                o.fromPocket == null && o.toPocket == null &&
+                if (o.transfer) {
+                    if (item.income) o.toAccount == null else o.fromAccount == null
+                } else {
+                    o.income != item.income
+                }
+        } ?: return null
+        val otherAccount = accountOf(other)?.toString()
+        val merged = if (item.income) {
+            other.copy(
+                transfer = true,
+                fromAccount = other.fromAccount ?: otherAccount,
+                toAccount = linked,
+                income = false,
+                title = null,
+            )
+        } else {
+            other.copy(
+                transfer = true,
+                fromAccount = linked,
+                toAccount = other.toAccount ?: otherAccount,
+                income = false,
+                title = null,
+            )
+        }
+        return other to merged
+    }
+
+    private fun selfKeys(): Set<String> = runCatching {
+        val array = JSONArray(sharedPrefs.getString(KEY_SELF, null) ?: "[]")
+        (0 until array.length()).map { array.getString(it) }.toSet()
+    }.getOrDefault(emptySet())
+
+    private fun isSelf(party: String?): Boolean =
+        BankNotifGuess.merchantKey(party)?.let { it in selfKeys() } == true
+
+    /**
+     * Names seen on both ends of a transfer are the owner's own. They are never
+     * a merchant again, and whatever was learned for them (a meal title saved by
+     * mistake) is forgotten.
+     */
+    @Synchronized
+    private fun rememberSelf(vararg parties: String?) {
+        val keys = parties.mapNotNull(BankNotifGuess::merchantKey)
+        if (keys.isEmpty()) return
+        val all = selfKeys() + keys
+        sharedPrefs.putString(KEY_SELF, JSONArray(all.toList()).toString())
+        val learned = JSONObject(sharedPrefs.getString(KEY_LEARNED, null) ?: "{}")
+        val dropped = learned.keys().asSequence().toList().filter { k -> keys.any { k.startsWith("$it|") } }
+        dropped.forEach(learned::remove)
+        sharedPrefs.putString(KEY_LEARNED, learned.toString())
+        log.log("self_names") {
+            put("added", JSONArray(keys))
+            put("forgot_learned", JSONArray(dropped))
+        }
     }
 
     private fun enrichFromEmail(text: String, time: Long) {
@@ -258,11 +374,12 @@ class BankNotifs @Inject constructor(
             null
         } else {
             items.firstOrNull {
-                it.merchant == null && it.amount == parsed.amount &&
+                !it.transfer && it.merchant == null && it.amount == parsed.amount &&
                     kotlin.math.abs(it.time - time) < EMAIL_MATCH_MS
             }
         }
-        log.log("gmail") {
+        // Emails without an amount (newsletters, sign-in codes) stay out of the log.
+        if (parsed != null) log.log("gmail") {
             put("post_time", time)
             put("amount", parsed?.amount ?: JSONObject.NULL)
             put("merchant", merchant.orEmpty())
@@ -287,8 +404,41 @@ class BankNotifs @Inject constructor(
     private fun refreshTitle(id: String, reason: String = "start") {
         scope.launch {
             val item = _state.value.items.find { it.id == id } ?: return@launch
+            if (item.transfer) {
+                resolveTransfer(item, reason)
+                return@launch
+            }
             val title = runCatching { guess(item, reason).title }.getOrNull() ?: return@launch
             updateItem(id) { it.copy(title = title) }
+        }
+    }
+
+    /** Fills pocket accounts by name and labels the card "Jago Utama → Blu". */
+    private suspend fun resolveTransfer(item: BankNotif, reason: String) {
+        val accounts = runCatching { accountRepository.findAll() }.getOrDefault(emptyList())
+        fun byPocket(name: String?): String? {
+            val pocket = name?.trim()?.lowercase() ?: return null
+            val names = accounts.map { it to it.name.value.trim().lowercase() }
+            return (
+                names.firstOrNull { (_, n) -> n == pocket } ?: names.firstOrNull { (_, n) -> n.endsWith(" $pocket") }
+                    ?: names.firstOrNull { (_, n) -> n.contains(pocket) }
+                )?.first?.id?.value?.toString()
+        }
+        val from = item.fromAccount ?: byPocket(item.fromPocket)
+        val to = item.toAccount ?: byPocket(item.toPocket)
+        fun label(id: String?, pocket: String?): String =
+            id?.let { accounts.find { a -> a.id.value.toString() == it }?.name?.value }
+                ?: pocket?.let { "Kantong $it" } ?: "?"
+        val title = "${label(from, item.fromPocket)} → ${label(to, item.toPocket)}"
+        updateItem(item.id) { it.copy(fromAccount = from, toAccount = to, title = title) }
+        log.log("transfer") {
+            put("suggestion", item.id)
+            put("reason", reason)
+            put("from_account", from.orEmpty())
+            put("to_account", to.orEmpty())
+            put("from_pocket", item.fromPocket.orEmpty())
+            put("to_pocket", item.toPocket.orEmpty())
+            put("label", title)
         }
     }
 
@@ -378,6 +528,7 @@ class BankNotifs @Inject constructor(
 
     suspend fun editScreen(id: String): EditTransactionScreen? {
         val item = _state.value.items.find { it.id == id } ?: return null
+        if (item.transfer) return transferScreen(item)
         val accountId = accountOf(item)
             ?.takeIf { accountRepository.findById(AccountId(it)) != null }
         val guess = runCatching { guess(item, reason = "open") }.getOrNull()
@@ -422,6 +573,34 @@ class BankNotifs @Inject constructor(
         )
     }
 
+    private suspend fun transferScreen(item: BankNotif): EditTransactionScreen {
+        fun uuid(value: String?) = value?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        val from = uuid(item.fromAccount)?.takeIf { accountRepository.findById(AccountId(it)) != null }
+        val to = uuid(item.toAccount)?.takeIf { accountRepository.findById(AccountId(it)) != null }
+        val fromName = accountName(from)
+        val toName = accountName(to)
+        log.log("opened") {
+            put("suggestion", item.id)
+            put("prefill_type", "TRANSFER")
+            put("prefill_account", from?.toString().orEmpty())
+            put("prefill_account_name", fromName)
+            put("prefill_to_account", to?.toString().orEmpty())
+            put("prefill_to_account_name", toName)
+            put("amount", item.amount)
+        }
+        return EditTransactionScreen(
+            initialTransactionId = null,
+            type = TransactionType.TRANSFER,
+            accountId = from,
+            toAccountId = to,
+            amount = item.amount,
+            title = null,
+            description = null,
+            dateTime = Instant.ofEpochMilli(item.time),
+            bankNotifId = item.id,
+        )
+    }
+
     /** The owner saved the suggestion; [type], [amount] and the accounts are only for the log. */
     @Suppress("LongParameterList")
     fun resolved(
@@ -441,7 +620,10 @@ class BankNotifs @Inject constructor(
             log.log("saved") {
                 put("suggestion", id)
                 put("found", item != null)
-                put("suggested_type", item?.let { if (it.income) "INCOME" else "EXPENSE" }.orEmpty())
+                put(
+                    "suggested_type",
+                    item?.let { if (it.transfer) "TRANSFER" else if (it.income) "INCOME" else "EXPENSE" }.orEmpty()
+                )
                 put("suggested_title", item?.title.orEmpty())
                 put("suggested_amount", item?.amount ?: JSONObject.NULL)
                 put("type", type.orEmpty())
@@ -455,6 +637,11 @@ class BankNotifs @Inject constructor(
                 put("to_account_name", savedToAccount)
             }
         }
+        // A transfer teaches no title or category: it is not a merchant.
+        if (type == TransactionType.TRANSFER.name || item?.transfer == true) {
+            removeItem(id)
+            return
+        }
         saveLearned(id, item, categoryId, title)
     }
 
@@ -466,6 +653,7 @@ class BankNotifs @Inject constructor(
             merchantKey = BankNotifGuess.merchantKey(item.source),
             accountId = accountOf(item),
             slot = BankNotifGuess.slot(time.toLocalTime()),
+            income = item.income,
         )
         if (!title.isNullOrBlank() || categoryId != null) {
             val learned = JSONObject(sharedPrefs.getString(KEY_LEARNED, null) ?: "{}")
@@ -534,6 +722,11 @@ class BankNotifs @Inject constructor(
                 title = o.optString("title").takeIf { it.isNotEmpty() },
                 text = o.getString("text"),
                 time = o.getLong("time"),
+                transfer = o.optBoolean("transfer", false),
+                fromAccount = o.optString("from_account").takeIf { it.isNotEmpty() },
+                toAccount = o.optString("to_account").takeIf { it.isNotEmpty() },
+                fromPocket = o.optString("from_pocket").takeIf { it.isNotEmpty() },
+                toPocket = o.optString("to_pocket").takeIf { it.isNotEmpty() },
             )
         }
     }.getOrDefault(emptyList())
@@ -553,6 +746,11 @@ class BankNotifs @Inject constructor(
                     .put("title", it.title.orEmpty())
                     .put("text", it.text)
                     .put("time", it.time)
+                    .put("transfer", it.transfer)
+                    .put("from_account", it.fromAccount.orEmpty())
+                    .put("to_account", it.toAccount.orEmpty())
+                    .put("from_pocket", it.fromPocket.orEmpty())
+                    .put("to_pocket", it.toPocket.orEmpty())
             )
         }
         sharedPrefs.putString(KEY_ITEMS, array.toString())
@@ -622,6 +820,8 @@ class BankNotifs @Inject constructor(
         private const val KEY_ITEMS = "bank_notif_items"
         private const val KEY_CATEGORIES = "bank_notif_categories"
         private const val KEY_LEARNED = "bank_notif_learned"
+        private const val KEY_SELF = "bank_notif_self"
+        private const val PAIR_MS = 10 * 60 * 1000L
         private const val HISTORY_DAYS = 120L
         private const val SEEN_LIMIT = 200
         private const val KEY_SEEN = "bank_notif_seen"

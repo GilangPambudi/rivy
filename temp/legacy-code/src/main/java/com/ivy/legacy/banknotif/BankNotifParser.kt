@@ -8,6 +8,12 @@ object BankNotifParser {
         val party: String?,
     )
 
+    /** A move between Jago pockets ("Kantong"): either side may be the main pocket. */
+    data class PocketMove(
+        val from: String?,
+        val to: String?,
+    )
+
     private val AMOUNT = Regex("""(?:Rp\.?|IDR)\s*([0-9][0-9.,]*)""", RegexOption.IGNORE_CASE)
 
     private const val NAME = """[\p{L}\p{N}][\p{L}\p{N} .,&'/()-]*?"""
@@ -27,7 +33,16 @@ object BankNotifParser {
         Regex("""\bKe\s+(\p{Lu}[\p{L}\p{N} .,&'/()-]*?)\s+\d{6,}"""),
         // blu email: "bluAccount | | Kedai Kopi Contoh Order ID 111222333"
         Regex("""\bbluAccount[\s|]*($NAME)\s+Order ID""", RegexOption.IGNORE_CASE),
+        // blu QRIS push: "Transaksi di WARUNG CONTOH, MLG Rp 14.000 berhasil"
+        Regex("""\bTransaksi di\s+($NAME)\s+(?:Rp\.?|IDR)\s*[0-9]""", RegexOption.IGNORE_CASE),
+        // blu QRIS email: "bluAccount" on its own line, the merchant on the next one
+        Regex("""\bbluAccount[ \t|]*\r?\n[ \t|]*(\p{L}[^\n|]*?)[ \t]*(?:\r?\n|\|)"""),
     )
+
+    private const val POCKET_NAME = """(\p{L}[\p{L}\p{N} &'-]*?)"""
+    private const val POCKET_END = """(?=\s*[.,!]|\s+(?:ke|dari|sebesar|senilai|Butuh)\b|\s*$)"""
+    private val POCKET_FROM = Regex("""\bdari\s+Kantong\s+$POCKET_NAME$POCKET_END""", RegexOption.IGNORE_CASE)
+    private val POCKET_TO = Regex("""\bke\s+Kantong\s+$POCKET_NAME$POCKET_END""", RegexOption.IGNORE_CASE)
 
     private val PARTY = Regex(
         """\b(?:ke|kepada|to|at|dari|from)\s+(.+?)(?:\.\s|\.$|,|\n|\||$)""",
@@ -46,18 +61,42 @@ object BankNotifParser {
 
     private val EXPENSE_WORDS = listOf(
         "membayar", "bayar", "pembayaran", "pembelian", "spent", "paid", "payment",
-        "transfer ke", "mengirim", "kirim", "debit", "tarik", "withdraw",
+        "transfer ke", "melakukan transfer", "mengirim", "kirim", "debit", "tarik", "menarik",
+        "penarikan", "withdraw",
     )
     private val INCOME_WORDS = listOf(
         "menerima", "diterima", "masuk", "received", "incoming", "refund", "cashback", "kredit",
     )
 
+    /** Phrases that settle it as money coming in, whatever else the text says. */
+    private val STRONG_INCOME = listOf(
+        "dana masuk", "uang masuk", "kamu menerima", "anda menerima", "menerima dana",
+        "menerima transfer", "you received",
+    )
+
+    /** Whole words only, so "Termasuk" is not "masuk" and "pengirim" is not "kirim". */
+    private fun words(list: List<String>, lower: String): List<String> = list.filter { word ->
+        Regex("""(?<![\p{L}\p{N}])${Regex.escape(word)}(?![\p{L}\p{N}])""").containsMatchIn(lower)
+    }
+
+    fun isIncome(text: String): Boolean {
+        val lower = text.lowercase()
+        if (words(STRONG_INCOME, lower).isNotEmpty()) return true
+        return words(EXPENSE_WORDS, lower).isEmpty() && words(INCOME_WORDS, lower).isNotEmpty()
+    }
+
     fun parse(text: String): Parsed? {
         val match = AMOUNT.find(text) ?: return null
         val amount = amount(match.groupValues[1]) ?: return null
-        val lower = text.lowercase()
-        val income = EXPENSE_WORDS.none { it in lower } && INCOME_WORDS.any { it in lower }
-        return Parsed(amount = amount, income = income, party = party(text, match.range.last + 1))
+        return Parsed(amount = amount, income = isIncome(text), party = party(text, match.range.last + 1))
+    }
+
+    /** "menarik Rp500.000 dari Kantong Langganan" -> from "Langganan". Null when no pocket is named. */
+    fun pocketMove(text: String): PocketMove? {
+        val from = POCKET_FROM.find(text)?.groupValues?.get(1)?.trim()
+        val to = POCKET_TO.find(text)?.groupValues?.get(1)?.trim()
+        if (from.isNullOrEmpty() && to.isNullOrEmpty()) return null
+        return PocketMove(from = from?.takeIf { it.isNotEmpty() }, to = to?.takeIf { it.isNotEmpty() })
     }
 
     /**
@@ -73,9 +112,11 @@ object BankNotifParser {
         return org.json.JSONObject()
             .put("amount_raw", match?.value.orEmpty())
             .put("all_amounts", org.json.JSONArray(AMOUNT.findAll(text).map { it.value }.toList()))
-            .put("expense_words", org.json.JSONArray(EXPENSE_WORDS.filter { it in lower }))
-            .put("income_words", org.json.JSONArray(INCOME_WORDS.filter { it in lower }))
+            .put("expense_words", org.json.JSONArray(words(EXPENSE_WORDS, lower)))
+            .put("income_words", org.json.JSONArray(words(INCOME_WORDS, lower)))
+            .put("strong_income", org.json.JSONArray(words(STRONG_INCOME, lower)))
             .put("party_rule", if (known >= 0) "known_$known" else "generic")
+            .put("pocket", pocketMove(text)?.let { "${it.from.orEmpty()} -> ${it.to.orEmpty()}" }.orEmpty())
     }
 
     fun party(text: String, afterAmount: Int = 0): String? {

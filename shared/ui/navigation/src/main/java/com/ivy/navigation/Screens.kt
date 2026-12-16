@@ -35,6 +35,7 @@ data class EditTransactionScreen(
     val description: String? = null,
     val dateTime: Instant? = null,
     val bankNotifId: String? = null,
+    val toAccountId: UUID? = null,
 ) : Screen {
     override val isLegacy: Boolean
         get() = true

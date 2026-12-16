@@ -57,7 +57,7 @@ internal fun LazyListScope.bankNotifSection(
             Spacer(Modifier.height(16.dp))
             BankNotifStrip(
                 count = detected.size,
-                total = detected.sumOf { if (it.income) 0.0 else it.amount },
+                total = detected.sumOf { if (it.income || it.transfer) 0.0 else it.amount },
                 currency = currency,
                 onClick = { onEvent(HomeEvent.OpenBankNotifs) },
             )
@@ -215,9 +215,14 @@ internal fun BankNotifCard(
             Spacer(Modifier.width(8.dp))
 
             Text(
-                text = "${if (item.income) "+" else "-"}${item.amount.format(currency)} $currency",
+                text = "${if (item.transfer) "" else if (item.income) "+" else "-"}" +
+                    "${item.amount.format(currency)} $currency",
                 style = UI.typo.nB2.style(
-                    color = if (item.income) Green else UI.colors.red,
+                    color = when {
+                        item.transfer -> UI.colors.pureInverse
+                        item.income -> Green
+                        else -> UI.colors.red
+                    },
                     fontWeight = FontWeight.ExtraBold,
                 ),
             )

@@ -109,22 +109,49 @@ from a file in this public repository. Code:
 `temp/legacy-code/.../banknotif/` (parser, store, listener service), Home in
 `feature/home/.../BankNotifUi.kt` and `BankNotifsScreen.kt`.
 
+Transfers (2026-12-16, from the listener log): a suggestion can be a
+Transfer. Rivy makes one in three cases, never guessing a title or category
+for it and never learning from it:
+
+- a Jago pocket move ("menarik ... dari Kantong X", "ke Kantong Y"): the named
+  pocket is matched to a Rivy account by name ("Belanja" -> "Jago
+  Belanja"), the main pocket is the linked account, an unknown pocket stays
+  empty for the owner to pick;
+- a pair: money out of one linked account and the same amount into another
+  within 10 minutes (Jago out, blu in) becomes one Transfer suggestion instead
+  of two;
+- a name that was on both ends of such a pair (the owner's own name, kept in
+  `bank_notif_self`): seeing it again means a transfer, and anything learned
+  for it is forgotten.
+
+The card shows a transfer as "Jago Utama → Blu" with an unsigned amount, and
+Add opens the transfer screen with both accounts filled. Learned titles keep
+money in apart from money out (keys ending in `|in`), so a meal title never
+lands on incoming money. Income and expense words match whole words only
+("Termasuk" is not "masuk"), and "dana masuk" / "menerima" always mean
+income. blu QRIS is read from the push ("Transaksi di X Rp") and from the
+email ("bluAccount" then the merchant on the next line).
+
 ## Listener log
 
-Settings, Import / Export, "Export listener log" saves a diary of the bank
+Settings, Import / Export, "Listener log backup" keeps a diary of the bank
 notification listener so the owner can hand it to Claude when studying wrong
 suggestions (started 2026-12-15, for one to two weeks of data). It lives only
 in the app's private storage (`files/bank-notif-log.jsonl`), runs whenever
-bank notifications are on, has no size limit or expiry, and is never synced
-or uploaded: the owner exports it by hand through the file picker
-(`rivy-listener-log-<date>.jsonl`). Raw text is kept unmasked on purpose; the
-file must never be committed. One JSON object per line with `at` (UTC),
+bank notifications are on and has no size limit or expiry. Settings,
+"Listener log backup" connects a file the owner picks once
+(`rivy-listener-log.jsonl` in the Drive "Rivy" folder); the whole log is
+copied there about a minute after new lines arrive, and tapping the row backs
+up at once. Gmail is logged only for emails with an amount. Raw text is kept
+unmasked on purpose; the file must never be committed. One JSON object per line with `at` (UTC),
 `local` and `event`:
 
 - `listener_connected` / `listener_disconnected`
 - `notification`: every field of a notification from a linked bank app or
   Gmail (title, text, big text, sub text, lines, ...), `from` posted or
   shade, and `skipped` when the listener ignored it
+- `paired`, `transfer`, `self_names`: transfer detection (see Bank
+  notifications)
 - `dropped`: why a notification made no suggestion (`no_amount`,
   `duplicate_of`, `already_seen`, `disabled`, `gmail_off`)
 - `suggestion`: the parse result plus `explain` (the expense and income words

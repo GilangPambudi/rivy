@@ -179,6 +179,7 @@ class EditTransactionViewModel @Inject constructor(
                 type = screen.type,
                 amount = screen.amount?.toBigDecimal() ?: BigDecimal.ZERO,
                 toAmount = BigDecimal.ZERO,
+                toAccountId = screen.toAccountId?.takeIf { id -> getAccounts.any { it.id == id } },
                 title = screen.title,
                 description = screen.description,
                 dateTime = screen.dateTime,
